@@ -834,16 +834,19 @@ const QUESTS={},STORIES={},TIERS={};
    so every fight is built against that level's XP budget for one hero.
    Solo rule: one enemy per fight through level 4, at most 3 through level 10, 4 after. ==== */
 const T=(text,x)=>Object.assign({t:'text',text},x||{});
-const F=(text,foes,map)=>({t:'fight',text,foes,map});
-const C=(skill,dc,text,pass,fail,x)=>Object.assign({t:'check',skill,dc,text,pass:typeof pass==='string'?{text:pass}:pass,fail:typeof fail==='string'?{text:fail}:fail},x||{});
-const SV=(save,dc,text,pass,fail)=>({t:'save',save,dc,text,pass:typeof pass==='string'?{text:pass}:pass,fail:typeof fail==='string'?{text:fail}:fail});
-const CH=(text,options)=>({t:'choice',text,options:options.map(o=>({label:o[0],goto:o[1]}))});
+const F=(text,foes,map,x)=>Object.assign({t:'fight',text,foes,map},x||{});
+const O=o=>typeof o==='string'?{text:o}:o;
+const C=(skill,dc,text,pass,fail,x)=>Object.assign({t:'check',skill,dc,text,pass:O(pass),fail:O(fail)},x||{});
+const SV=(save,dc,text,pass,fail,x)=>Object.assign({t:'save',save,dc,text,pass:O(pass),fail:O(fail)},x||{});
+const CH=(text,options,x)=>Object.assign({t:'choice',text,options:options.map(o=>Object.assign({label:o[0],goto:o[1]},o[2]?{if:o[2]}:{}))},x||{});
+const CHAL=(text,opts,pass,fail,x)=>Object.assign({t:'challenge',text,opts,pass:O(pass),fail:O(fail),need:3,lives:3},x||{});
 const END=(id,text,fx,x)=>Object.assign({t:'text',id,text,fx,goto:'fin'},x||{});
 const FIN=text=>({t:'text',id:'fin',text});
+const ADD=(foes,text,cond)=>({if:cond||'alarm',foes,text});
 
 const BREATHERS=['The last of them falls. You lean on a wall and get your breath back.','Silence, for now. You have a moment to see to your wounds.','You wipe your blade and listen. Nothing yet.','It’s over, for the moment. There’s more ahead.'];
-const Q=(id,story,lvl,name,blurb,done,gold,town,stages,rests)=>{const st=[];stages.forEach((x,i)=>{if(x.t==='fight'&&i>0&&stages[i-1].t==='fight')st.push(T(BREATHERS[(id.length+i)%BREATHERS.length]));st.push(x)});
-  const fights=st.filter(x=>x.t==='fight').length;QUESTS[id]={id,story,lvl,name,blurb,done,reward:{gold},town:town||{},stages:st,rests:rests||(fights>=2?2:1)}};
+const Q=(id,story,lvl,name,blurb,done,gold,town,stages,rests)=>{const st=[];stages.forEach((x,i)=>{if(x.t==='fight'&&i>0&&stages[i-1].t==='fight'&&!x.id)st.push(T(BREATHERS[(id.length+i)%BREATHERS.length]));st.push(x)});
+  const fights=st.filter(x=>x.t==='fight').length;QUESTS[id]={id,story,lvl,name,blurb,done,reward:{gold},town:town||{},stages:st,rests:rests||(fights>=4?3:fights>=2?2:1)}};
 
 Object.assign(STORIES,{
   hollowking:{tier:1,name:'The Hollow King',levels:'1 to 4',quests:['hk1','hk2','hk3','hk4'],
@@ -865,7 +868,7 @@ Object.assign(STORIES,{
 });
 Object.assign(TIERS,{1:['hollowking'],2:['lanternfair','ironhill','blacksail'],3:['skybreaker','crimsonledger','brasstyrant'],4:['ashencrown','titanscradle','unforgiven']});
 
-/* ---------- LEVELS 1-4: THE HOLLOW KING ---------- */
+/* ---------- LEVELS 1-4: THE HOLLOW KING (one enemy per fight) ---------- */
 Q('hk1','hollowking',1,'First night in Hollowmere',
   'One wagon, one charter, and one building with a roof. Something is scratching under the floor of the Rusty Flagon.',
   'The Flagon is yours, and the well is clean. On the cellar wall, somebody has scratched a crowned skull.',30,
@@ -873,190 +876,357 @@ Q('hk1','hollowking',1,'First night in Hollowmere',
   T('You reach Hollowmere at dusk. Twenty years of bramble have swallowed the lanes, and only the Rusty Flagon still has a roof. Bram, who kept this inn as a young man, stands in the doorway and says nothing for a long time.'),
   C('perception',10,'Something is moving under the taproom floor.',{text:'You find the cellar hatch before it finds you.',set:'ambush'},{text:'A rat the size of a terrier goes for your ankle.',damage:'1d4',dtype:'piercing'}),
   F('A giant rat boils up out of the cellar.',['rat'],'flagon_cellar'),
-  T('Behind the casks: a tunnel, small bootprints, and a larder of stolen turnips. The prints lead to the old well-house.'),
-  F('A goblin looter is filling a sack in the well-house.',['goblin'],'well_yard'),
-  T('The goblin carried a brass token stamped with a crowned skull, and scratched on the back, in bad Common: PROPERTY OF THE HOLLOW KING.')]);
+  T('Behind the casks there is a tunnel, scattered turnip tops and small bootprints. Bram swears there was never a tunnel here.'),
+  CH('The bootprints lead into the tunnel. You could follow them now, or wait in the dark taproom for whoever comes back.',[['Crawl into the tunnel','tunnel'],['Wait in the taproom','wait']]),
+  SV('dex',10,'The tunnel is barely shoulder-wide, and the roof is held up with a broomstick.',{text:'You feel the roof shift and squeeze through before it settles.',goto:'well'},{text:'Earth pours down on you before you dig yourself out.',damage:'1d6',dtype:'bludgeoning',goto:'well'},{id:'tunnel'}),
+  F('At midnight a second rat noses out of the hole, looking for the first.',['rat'],'flagon_cellar',{id:'wait'}),
+  C('survival',10,'The bootprints lead across the overgrown green to the old well-house.',{text:'You keep to the hedges and reach the well-house unseen.',set:'ambush',goto:'well'},{text:'A bucket clatters under your foot. Somebody inside goes very quiet.',set:'alarm',goto:'well'}),
+  T('The well-house roof fell in years ago. Inside, a small figure is filling a sack with your turnips.',{id:'well'}),
+  F('The goblin looter drops the sack and draws a rusty blade.',['goblin'],'well_yard'),
+  C('investigation',10,'The goblin had a den behind the well. It might have stashed something there.',{text:'Under a loose stone you find a pouch of coins and a potion that still smells right.',gold:15,potion:1},{text:'You find nothing but goblin smells.'}),
+  T('The goblin carried a brass token stamped with a crowned skull. Scratched on the back, in bad Common: PROPERTY OF THE HOLLOW KING.')]);
+
 Q('hk2','hollowking',2,'Teeth in the timber',
   'The Wolfwood has the only good timber for miles, and the woodcutters won’t go in. The wolves there wear collars.',
   'The pack is broken. The collars were goblin work, each stamped with the crowned skull.',50,
   {unlock:['lumber'],settlers:[['woodcutter','who heard the Wolfwood was safe again']],res:{timber:15},note:'The lumber camp can be built, and a woodcutter moves in.'},[
   T('Ilsa walks you to the tree line. “They don’t hunt like wolves,” she says. “They herd. Somebody trained them to keep people out.”'),
-  C('survival',11,'The game trails are strung with snares.',{text:'You read the sign and come at the pack from downwind.',set:'ambush'},{text:'A snare whips shut on your leg.',damage:'1d6',dtype:'piercing'}),
-  F('A collared wolf breaks from the ferns. Its goblin handler bolts for the trees.',['wolf'],'timber_edge'),
-  T('You find the kennel camp: cold ashes, a whip, gnawed bones. One beast is still here.'),
-  F('The pack’s alpha, grey-muzzled and scarred, steps out of its den.',['wolf'],'wolf_hollow')]);
+  CH('Ilsa knows two ways in: the deer trail, which is quick and open, or the stream bed, which is slow and hidden.',[['Take the deer trail','trail'],['Wade up the stream bed','stream']]),
+  C('survival',11,'The deer trail is strung with snares.',{text:'You spot every one, and cut a snare loose to use as bait.',goto:'meet'},{text:'A snare whips shut on your leg.',damage:'1d6',dtype:'piercing',goto:'meet'},{id:'trail'}),
+  C('stealth',11,'The stream is cold and loud enough to hide your steps.',{text:'You come up behind the first wolf without a sound.',set:'ambush',goto:'meet'},{text:'You slip on a mossy stone and the splash carries.',goto:'meet'},{id:'stream'}),
+  F('A collared wolf breaks from the ferns.',['wolf'],'timber_edge',{id:'meet'}),
+  CHAL('The goblin handler is fleeing deeper into the wood, toward the rest of the pack. Catch him before he raises the alarm.',
+    [['athletics',11,'Run him down','You close the gap.','He gains ground.'],['survival',11,'Cut through the thicket','You find a shorter way.','The thicket is thicker than it looked.','1d4','slashing'],['acrobatics',11,'Leap the fallen trunks','You clear them easily.','You land badly.','1d4','bludgeoning'],['intimidation',11,'Shout him down','He freezes for a heartbeat.','He only runs faster.']],
+    {text:'You tackle him in a clearing. He drops his whistle, and the rest of the pack never hears it.'},{text:'He blows the whistle. Somewhere ahead, a pack answers.',set:'alarm'}),
+  F('If he got away, he didn’t get far. Either way, there is a wolf between you and the den.',['wolf'],'timber_edge'),
+  T('The kennel camp: cold ashes, a whip, gnawed bones. Ilsa kneels by a bloodstained collar. “The old one is still here,” she says. “The alpha.”'),
+  C('nature',11,'Ilsa asks you to read the den before you go in.',{text:'The alpha favors its left side: an old spear wound. You know where to strike.',set:'weak'},{text:'It’s a den. It smells like wolf.'}),
+  F('The pack’s alpha, grey-muzzled and scarred, steps out of its den.',['wolf'],'wolf_hollow',{weak:'weak'})]);
+
 Q('hk3','hollowking',3,'The toll at Crow’s Ford',
   'A settler family was due yesterday. Their wagon is at Crow’s Ford, empty, with a crowned skull painted on the tailboard.',
   'The Hartwells walk into Hollowmere at sunset, hungry and furious. The father is a stonecutter.',80,
   {unlock:['quarry'],settlers:[['stonecutter','freed from the Hollow King’s cages'],[null,'freed from the Hollow King’s cages']],res:{stone:10},prosperity:1,note:'The quarry can be reopened, and the Hartwells settle.'},[
   T('The Hollow King’s goblins have turned the old toll house into a gate. Anyone coming up the south road pays in goods, or in themselves.'),
   F('A goblin toll-taker lounges at the ford, his friend already running for help.',['goblin'],'crow_ford'),
-  T('The captives are in the old quarry, in cages made from their own wagon.'),
-  F('A bugbear jailer stands between you and the cages.',['bugbear'],'old_quarry')]);
+  C('insight',12,'You question the goblin you caught. He swears the captives are “safe, very safe, in the hole.”',{text:'He’s scared of the bugbear jailer, not of you. He tells you the jailer sleeps at noon.',set:'tip'},{text:'He tells you a great many lies, and you believe two of them.'}),
+  CH('The road to the old quarry runs right past the toll house.',[['Talk your way past as a buyer','talk'],['Go round through the gorse','sneak'],['Walk straight through','front']]),
+  C('deception',12,'“I’m here to buy,” you tell the guard at the toll house.',{text:'He waves you through and even points the way.',goto:'quarry'},{text:'He looks you up and down. “Buy with what?” He reaches for his bow.',set:'alarm',goto:'tollfight'},{id:'talk'}),
+  C('stealth',12,'The gorse is thick and full of thorns.',{text:'You come out above the quarry, unseen.',set:'ambush',goto:'quarry'},{text:'The thorns tear at you, and you’re seen anyway.',damage:'1d6',dtype:'slashing',set:'alarm',goto:'tollfight'},{id:'sneak'}),
+  F('The toll house sergeant steps into the road.',['hobgoblin'],'toll_house',{id:'front'}),
+  T('The toll house is quiet now.',{id:'tollfight'}),
+  F('A hobgoblin comes out of the toll house at a run.',['hobgoblin'],'toll_house',{if:'alarm'}),
+  T('The captives are in the old quarry, in cages made from their own wagon.',{id:'quarry'}),
+  SV('dex',12,'The quarry path is loose scree.',{text:'You skid down on your heels.'},{text:'You come down the last stretch on your back.',damage:'1d6',dtype:'bludgeoning'}),
+  F('The bugbear jailer stands between you and the cages.',['bugbear'],'old_quarry'),
+  C('athletics',12,'The cages are lashed with wet rawhide.',{text:'You tear the lashings loose. Six people climb out, and one hugs you.'},{text:'It takes an hour and a knife. Everyone is very patient about it.'})]);
+
 Q('hk4','hollowking',4,'The Hollow King',
   'Grisk the Hollow King holds court in the hill fort above the valley. As long as he sits there, Hollowmere is his.',
   '',150,{prosperity:3,note:'Hollowmere is a hamlet.'},[
   T('The fort on Watch Hill was built to guard the valley. For twenty years it has guarded the valley from everyone but Grisk.'),
-  C('athletics',12,'The north wall has crumbled. It can be climbed.',{text:'You go over the wall while they watch the gate.',set:'ambush'},{text:'A stone gives way.',damage:'2d6',dtype:'bludgeoning'}),
-  F('A hobgoblin sergeant turns from the gate.',['hobgoblin'],'hillfort_yard'),
-  T('Grisk sits on a throne of wagon wheels, in a crown hammered out of a cooking pot. He is enormous, and he is not stupid. “Twenty years I kept this valley,” he says. “You have a piece of paper.”'),
-  F('The Hollow King picks up his morningstar.',['hollowking'],'hollow_throne'),
+  C('history',12,'Maren remembers the fort from when she was a girl.',{text:'“There was a sally port under the north tower,” she says. “For the night watch.”',set:'port'},{text:'She remembers a lot about the dances they held there, and nothing about the doors.'}),
+  CH('The fort has a gate and a crumbling north wall.',[['Use the sally port','port','port'],['Climb the north wall','wall'],['Storm the gate','gate']]),
+  T('The sally port is choked with ivy, but the bar on the inside rusted through years ago.',{id:'port',set:'ambush',goto:'yard'}),
+  C('athletics',12,'The north wall has crumbled. It can be climbed.',{text:'You go over the wall while they watch the gate.',set:'ambush',goto:'yard'},{text:'A stone gives way.',damage:'2d6',dtype:'bludgeoning',goto:'yard'},{id:'wall'}),
+  F('A worg guards the gate, chained to the posts.',['worg'],'hillfort_yard',{id:'gate'}),
+  T('Inside the fort.',{id:'yard',fx:null}),
+  F('A hobgoblin sergeant turns from the cook fire.',['hobgoblin'],'hillfort_yard'),
+  CHAL('Grisk’s war drum is booming in the keep. Every goblin in the hills will come if it keeps beating. Get to the drummer.',
+    [['stealth',12,'Slip along the wall','Nobody sees you.','A goblin shrieks.'],['athletics',12,'Climb to the battlements','You find a way up.','You slide back down.','1d6','bludgeoning'],['intimidation',12,'Roar at the goblins','They scatter out of your way.','They throw things.','1d4','bludgeoning'],['acrobatics',12,'Run the rooftops','You make the leap.','You land hard.','1d6','bludgeoning']],
+    {text:'You cut the drumskin. The hills stay quiet.'},{text:'The drum beats on. Somewhere below, the bodyguard is coming.',set:'alarm'}),
+  F('The King’s bodyguard, a bugbear, blocks the keep door.',['bugbear'],'hillfort_hall',{if:'alarm'}),
+  C('insight',12,'Grisk sits on a throne of wagon wheels, in a crown hammered out of a cooking pot. He is enormous, and he is not stupid. “Twenty years I kept this valley,” he says. “You have a piece of paper.” You watch how he holds himself.',{text:'He favors his shield arm. Someone hurt him there, and he hasn’t forgotten it.',set:'weak'},{text:'He gives nothing away.'}),
+  F('The Hollow King picks up his morningstar.',['hollowking'],'hollow_throne',{weak:'weak'}),
   CH('Grisk is on his knees, bleeding, crown rolling on the flagstones. His goblins are watching to see what kind of ruler you are.',[['Send him over the mountains','spare'],['Put his goblins to work for wages','work'],['End it here','kill']]),
   END('spare','You take the crown and point at the high pass. Grisk goes without looking back.',{flag:'griskSpared'}),
   END('work','“You dig for me now,” you tell the goblins. “And you get paid.” They confer. They agree. Grisk spits and leaves alone.',{flag:'goblinsWork',workers:[['Snik','goblin'],['Vreb','goblin']]}),
   END('kill','It is quick. The goblins scatter into the hills, and they do not come back.',{flag:'griskDead'}),
   FIN('From the wall you can see the whole valley, and chimney smoke rising from the Flagon.')]);
-
 /* ---------- LEVELS 5-10: THE LANTERN FAIR ---------- */
 Q('lf1','lanternfair',5,'The fair comes uninvited',
   'Striped tents stand on the common this morning. Two farmhands went to look last night and haven’t come home.',
   'The tumblers who helped you slip the fair’s leash ask to stay. They’re good with stalls.',250,
   {unlock:['market'],settlers:[[null,'who ran away from the Lantern Fair']],note:'Runaway fair-folk set up stalls. The market can be built.'},[
-  T('The Lantern Fair smells of burnt sugar and rain. Everything is free, says the barker, tonight only. Maren grips your sleeve. “Nothing here is free.”'),
-  C('insight',13,'A juggler is watching you a little too carefully.',{text:'You catch the glamour slipping: hooves under the motley.',set:'ambush'},{text:'You lose an hour somewhere between the coconut shy and the carousel.',damage:'2d8',dtype:'psychic'}),
-  F('Satyr tumblers and a lantern sprite drop the act.',['satyr','satyr','sprite'],'fair_midway'),
-  F('Behind the tents, a redcap bouncer is sharpening his sickle.',['redcap'],'fair_backlot')]);
+  T('The Lantern Fair smells of burnt sugar and rain. Everything is free, says the barker, tonight only. Maren grips your sleeve. “Nothing here is free. Don’t eat anything. Don’t say your name.”'),
+  CH('The midway is crowded with laughing strangers who weren’t in the valley yesterday.',[['Play the games and listen','games'],['Ask the barker about the farmhands','barker'],['Slip behind the tents','behind']]),
+  CHAL('The ring toss, the strongman’s bell and the shell game. Win enough and the stallholders will talk.',
+    [['sleight',13,'Palm the shell','You spot the trick and win.','You lose a coin and a little dignity.'],['athletics',13,'Ring the strongman’s bell','Ding.','Clunk.'],['perception',13,'Watch the crowd','You notice who’s really running the games.','You watch the wrong person.'],['performance',13,'Make the crowd laugh','They love you.','Silence. A cough.']],
+    {text:'A tumbler who has watched you win all night whispers: “Your farmhands are in the back lot. Go now, while the bouncer is drinking.”',set:['tip','ambush'],goto:'lot'},{text:'Nobody tells you anything, and someone has noticed you asking.',set:'alarm',goto:'lot'},{id:'games'}),
+  C('persuasion',13,'“Two farmhands?” The barker’s smile is far too wide.',{text:'He decides you’re a good customer and points you at the back lot, smiling.',goto:'lot'},{text:'His smile doesn’t change. “Tumblers! Our guest wants a closer look.”',goto:'tumble'},{id:'barker'}),
+  C('stealth',13,'Guy ropes and wagon wheels in the dark.',{text:'You reach the back lot unseen.',set:'ambush',goto:'lot'},{text:'A lantern sprite flutters up to look at you, and shrieks.',goto:'tumble'},{id:'behind'}),
+  F('Satyr tumblers and a lantern sprite drop the act.',['satyr','satyr','sprite'],'fair_midway',{id:'tumble'}),
+  T('The back lot is wagons, guy ropes and a cook fire. The two farmhands are sitting by it, smiling and eating, and they will not stop.',{id:'lot'}),
+  F('Behind the tents, the fair’s bouncer cracks his knuckles.',['berserker'],'fair_backlot',{add:ADD(['satyr'],'A satyr comes running to help.')}),
+  F('On the way out, two tumblers try to take the farmhands back.',['satyr','satyr'],'fair_midway'),
+  C('medicine',13,'The farmhands keep eating fair food, even with their mouths full.',{text:'You make them sick it all up. They wake from the glamour, crying.',heal:'2d8'},{text:'They come home with you, but it takes Ilsa three days to wake them properly.'})]);
+
 Q('lf2','lanternfair',6,'The price of a name',
   'Bram woke up this morning unable to say who he is. He sold his name at the fair for one perfect night of being twenty again.',
   'Bram says his own name four times in a row, then pours you a drink with shaking hands.',300,
   {unlock:['watchtower'],hearts:{bram:2},note:'Bram wants a watch kept on the common. The watchtower can be built.'},[
-  T('The name-seller keeps her stock in jars. They glow faintly. One of them is humming a drinking song.'),
-  F('The grove behind her tent is guarded.',['dryad','satyr','satyr'],'mirror_grove'),
+  T('The name-seller keeps her stock in jars, in a grove that grew up beside the fair overnight. The jars glow faintly. One of them is humming a drinking song.'),
+  C('arcana',14,'Maren asks what you know about selling names.',{text:'A sold name is kept in a vessel. Break the vessel and the name goes home. Break the wrong one and it goes nowhere.',set:'lore'},{text:'You know nothing useful, and say so.'}),
+  F('The grove’s guardians step out of the trees.',['dryad','satyr'],'mirror_grove'),
+  CH('Inside the grove, three paths wind between the glowing jars.',[['Follow the drinking song','song'],['Follow the smell of ale','ale'],['Ignore the jars and go straight to the tent','tent']]),
+  C('perception',14,'Dozens of jars hum dozens of songs.',{text:'One is out of tune in exactly the way Bram sings. You pocket it.',set:'jar',goto:'tent'},{text:'You pick a jar. It sings a sea shanty. Bram has never been to sea.',goto:'tent'},{id:'song'}),
+  SV('wis',14,'The smell of the Flagon on a winter night. You want very much to sit down.',{text:'You keep walking, and find the jar beneath a sleeping satyr.',set:'jar',goto:'tent'},{text:'You wake an hour later, mouth dry.',damage:'4d6',dtype:'psychic',goto:'tent'},{id:'ale'}),
+  F('The tent’s doorkeepers.',['dryad','satyr'],'mirror_grove'),
+  T('The name-seller’s tent. Shelves of jars, a counting table, and a woman who is far too pleased to see you.',{id:'tent'}),
   SV('wis',14,'“A trade,” says the name-seller. “His name for yours.”',{text:'You remember exactly who you are.'},{text:'For a moment you nearly say yes.',damage:'4d6',dtype:'psychic'}),
-  F('The name-seller is a green hag, and she is done bargaining.',['greenhag'],'name_tent')]);
+  F('The name-seller is a green hag, and she is done bargaining.',['greenhag'],'name_tent',{weak:'lore'}),
+  C('investigation',14,'Now to find the right jar on her shelves.',{text:'You find it, break it, and hear Bram shout his own name from across the valley.',gold:60},{text:'You smash every jar. Bram gets his name back, and so do forty strangers, some of them very confused.'},{if:'!jar'}),
+  T('You break the jar. Across the valley, Bram shouts his own name.',{if:'jar'})]);
+
 Q('lf3','lanternfair',7,'The hall of mirrors',
-  'The missing farmhands aren’t lost. You can see them, waving, from the wrong side of the glass.',
+  'The missing farmhands aren’t the only ones. You can see more of them, waving, from the wrong side of the glass.',
   'Two farmhands and a dozen strangers stumble out of the mirrors. Some have been in there for a century.',400,
   {unlock:['chapel'],settlers:[[null,'freed from the hall of mirrors'],[null,'freed from the hall of mirrors']],note:'Maren wants a chapel raised before the next fair-night.'},[
-  T('The hall of mirrors is longer inside than the tent is outside. Your reflection is a half-step slow.'),
-  C('investigation',14,'One mirror in each row is a door.',{text:'You mark the true doors with chalk.',set:'ambush'},{text:'You walk into glass that isn’t there, and then into glass that is.',damage:'3d8',dtype:'slashing'}),
+  T('The hall of mirrors is longer inside than the tent is outside. Your reflection is a half-step slow, and it is smiling.'),
+  CHAL('One mirror in each row is a door, and the hall is rearranging itself as you walk. Find the way in.',
+    [['investigation',14,'Chalk the true doors','Your chalk marks hold.','The chalk marks move.'],['perception',14,'Watch the reflections','Yours lags at the true door.','You walk into glass.','2d6','slashing'],['arcana',14,'Read the glamour','The weave is thin here.','It’s thick everywhere.'],['insight',14,'Follow the laughter','The laughter is real here.','The laughter is yours, echoed.']],
+    {text:'You find the heart of the hall without breaking anything.',set:'ambush'},{text:'You break through at last, bleeding from a dozen small cuts.',damage:'2d8',dtype:'slashing'}),
   F('A marsh-light drifts out of the glass.',['willowisp'],'mirror_hall'),
-  F('The mirror-keeper wears a red cap, and has a satyr to hold his coat.',['redcap','satyr'],'mirror_heart')]);
+  F('A redcap patrols the last stretch of glass.',['redcap'],'mirror_hall'),
+  T('The mirrors in the round room at the center show everyone who has ever been lost in here. Some of them are knocking.'),
+  CH('How do you free them?',[['Break the mirrors','break'],['Talk them through, one at a time','talk']]),
+  C('athletics',14,'You break the mirrors one by one.',{text:'Glass and people pour out together.',goto:'keeper'},{text:'The glass fights back.',damage:'3d6',dtype:'slashing',goto:'keeper'},{id:'break'}),
+  C('persuasion',14,'You talk each of them toward the glass, the way you’d talk someone down from a ledge.',{text:'They step out one by one, blinking.',heal:'2d10',goto:'keeper'},{text:'Some come. Some are too frightened. The keeper hears you.',set:'alarm',goto:'keeper'},{id:'talk'}),
+  F('The mirror-keeper wears a red cap, and has a satyr to hold his coat.',['redcap','satyr'],'mirror_heart',{id:'keeper',add:ADD(['sprite'],'Lantern sprites swirl in from the hall.')}),
+  C('investigation',14,'The keeper’s pocket book lists everyone he took.',{text:'You find the farmhands’ names, and a key to the strongbox under the till.',gold:120},{text:'It’s in a language you don’t read.'})]);
+
 Q('lf4','lanternfair',8,'The hounds of the hedge',
   'Nobody leaves the Lantern Fair without paying. The freed prisoners are being hunted across your fields.',
   'Dorrin melts down the hounds’ cold collars. “Fey iron,” he says. “I can work with this.”',500,
   {unlock:['smithy'],res:{moonsilver:2},note:'Dorrin can forge fey iron. The smithy can be built.'},[
   T('The baying starts at moonrise. It comes from every direction at once.'),
-  F('A yeth hound lopes out of the barley, eyes like candles.',['yethhound'],'night_fields'),
-  C('survival',15,'The pack’s trail leads into a hedge that wasn’t there yesterday.',{text:'You find the gap the hounds use.',set:'ambush'},{text:'The hedge closes behind you.',damage:'3d10',dtype:'piercing'}),
-  F('The pack leader, and the satyr who whistles it on.',['yethhound','satyr'],'hedge_maze')]);
+  CH('The freed prisoners are scattered across the farms.',[['Gather them at the chapel site','gather'],['Hunt the hounds before they hunt','hunt']]),
+  CHAL('Get everyone to the chapel site before the hounds find them.',
+    [['survival',15,'Track the stragglers','You find them hiding in a ditch.','You track the wrong footprints.'],['persuasion',15,'Calm the panicking','They follow you.','They scatter.'],['athletics',15,'Carry the old man','He weighs nothing.','You stumble.','2d6','bludgeoning'],['perception',15,'Watch for the pack','You see them coming.','They see you first.']],
+    {text:'Everyone is safe behind the half-built chapel walls. Now you can hunt.',set:'ambush',goto:'pack'},{text:'You save most of them. A hound has your scent.',goto:'pack'},{id:'gather'}),
+  C('survival',15,'You go after the hounds on your own terms.',{text:'You find one alone, lapping at a stream.',set:'ambush',goto:'pack'},{text:'You find one. It isn’t alone.',set:'alarm',goto:'pack'},{id:'hunt'}),
+  F('A yeth hound lopes out of the barley, eyes like candles.',['yethhound'],'night_fields',{id:'pack',add:ADD(['satyr'],'Its whipper-in is right behind it.')}),
+  F('The whipper-ins come looking for their hound.',['satyr','satyr','sprite'],'night_fields'),
+  C('survival',15,'The pack’s trail leads into a hedge that wasn’t there yesterday.',{text:'You find the gap the hounds use.',set:'gap'},{text:'The hedge closes behind you.',damage:'3d10',dtype:'piercing'}),
+  F('A second hound, and the satyr who whistles it on.',['yethhound','satyr'],'hedge_maze'),
+  C('nature',15,'The huntsman’s horn hangs from a thorn tree.',{text:'You wind it backwards. The last hounds turn and run for home.',loot:true},{text:'You can’t make it sound at all.'})]);
+
 Q('lf5','lanternfair',9,'Auntie’s kitchen',
   'The fair’s cook feeds the whole company from one black pot. The children of Hollowmere have started asking for seconds.',
   'The pot is cracked and the kitchen wagon is ash. The village builds a palisade around the common that night.',650,
   {unlock:['palisade'],prosperity:1,note:'The village wants a palisade. It can be built.'},[
-  T('Auntie’s kitchen is three wagons knocked together. The stew smells like the best meal you ever ate.'),
-  F('The scullery staff.',['greenhag','redcap'],'kitchen_wagon'),
+  T('Auntie’s kitchen is three wagons knocked together. The stew smells like the best meal you ever ate, and there are children queuing.'),
+  CH('There are six children in the queue, and one of them is the smith’s daughter.',[['Get the children out first','kids'],['Go straight for the kitchen','kitchen']]),
+  CHAL('Get the children away from the queue without making a scene.',
+    [['deception',15,'“There’s cake at the Flagon”','They go.','They want stew.'],['performance',15,'Lead them out in a game','They follow the leader.','They don’t want to play.'],['intimidation',15,'Send the queue-minders packing','They back off.','They stare you down.'],['animal',15,'Use the fair’s pony','The pony leads them off.','The pony bites.','2d4','piercing']],
+    {text:'The children are safe at the Flagon. Auntie never noticed.',set:'ambush',goto:'kitchen'},{text:'You get them out, but Auntie knows you’re coming.',set:'alarm',goto:'kitchen'},{id:'kids'}),
+  F('The scullery staff.',['redcap'],'kitchen_wagon',{id:'kitchen'}),
+  F('Auntie’s pot-boys come at you with ladles and knives.',['satyr','redcap'],'kitchen_wagon'),
   SV('con',15,'The steam from the pot fills the wagon.',{text:'You breathe through your sleeve.'},{text:'You wake on the floor a minute later.',damage:'5d8',dtype:'poison'}),
-  F('Auntie turns from the pot. She is very old and very hungry.',['nighthag'],'auntie_larder')]);
+  C('religion',15,'Maren told you what a night hag fears.',{text:'Salt, iron and the name of the dawn. You carry all three now.',set:'weak'},{text:'You can’t remember what she said.'}),
+  F('Auntie turns from the pot. She is very old and very hungry.',['nighthag'],'auntie_larder',{weak:'weak',add:ADD([],'A satyr scullion bursts in with a cleaver.')}),
+  C('investigation',15,'The larder behind the pot.',{text:'Under the hooks, a strongbox, and everything Auntie ever took from her guests.',gold:200,loot:true},{text:'You don’t want to look too closely at the larder.'})]);
+
 Q('lf6','lanternfair',10,'The Tallyman',
   'Every debt the fair has ever collected is written in one book, and one creature keeps it.',
   '',900,{prosperity:4,note:'Hollowmere is a village.'},[
   T('The big top is empty except for the ring, a desk and a very tall figure writing in a ledger. He doesn’t look up. “You owe,” says the Tallyman, “for nine of my people, one hall of mirrors and a kitchen.”'),
-  F('His bailiffs come first.',['yethhound','greenhag'],'big_top_ring'),
-  F('The Tallyman closes the book and stands up. And up.',['tallyman'],'big_top'),
+  CH('You could argue the account, or fight your way to the ledger.',[['Argue the account','argue'],['Fight for the ledger','bail']]),
+  CHAL('“Very well,” says the Tallyman, opening the book. “Line by line.”',
+    [['persuasion',16,'Argue each charge','He strikes a line.','He adds a line.'],['investigation',16,'Find his errors','You find a mistake in the sums.','The sums are perfect.'],['insight',16,'Read his face','You see what he fears.','He has no face to read.'],['history',16,'Cite the old fair-laws','He nods, sourly.','There is no such law.']],
+    {text:'“The account is in dispute,” says the Tallyman, very coldly. “Disputes are settled the old way.” But his bailiffs have gone home.',set:'weak',goto:'collect'},{text:'“Balance due,” says the Tallyman. “Collect.”',goto:'bail'},{id:'argue'}),
+  F('His bailiffs come first.',['yethhound'],'big_top_ring',{id:'bail'}),
+  F('Then the collectors.',['redcap','dryad'],'big_top_ring',{id:'collect'}),
+  T('The Tallyman closes the book and stands up. And up.',{id:'fight'}),
+  F('The Tallyman comes for his due.',['tallyman'],'big_top',{weak:'weak'}),
   CH('The Tallyman folds like a paper fan. The ledger lies open on the sawdust, every page a name.',[['Burn the ledger','burn'],['Keep the ledger','keep'],['Write a new bargain into it','bargain']]),
   END('burn','It burns green. Across the realm, people wake up remembering their names.',{flag:'fairBurned',prosperity:2}),
   END('keep','You close the book and tuck it under your arm. It is surprisingly heavy.',{flag:'fairLedger',gold:1500}),
   END('bargain','You write: THE FAIR MAY RETURN EACH MIDSUMMER, AND PAY FAIR COIN. The ink dries gold.',{flag:'fairBargain',prosperity:3}),
   FIN('By dawn the common is empty grass, except for one striped tent pole and the people who chose to stay.')]);
-
 /* ---------- LEVELS 5-10: IRON UNDER THE HILL ---------- */
 Q('iu1','ironhill',5,'The sealed adit',
   'Dorrin’s cousins broke through a rockfall in the old iron adit and found a door with chains on the inside.',
   'The upper adit is clear, and the ore is good. Dorrin’s cousins send for their families.',250,
   {unlock:['smithy'],settlers:[['stonecutter','of Dorrin’s clan'],[null,'of Dorrin’s clan']],note:'There’s ore for a forge. The smithy can be built.'},[
-  T('“That’s grey-dwarf work,” Dorrin says, and spits. “Slavers. They mine with other people’s hands.”'),
-  F('Duergar pickets and the rust monster they keep for breaking tools.',['duergar','duergar','rustmonster'],'adit_mouth'),
-  F('An ankheg bursts out of the ore face, a rust monster at its heels.',['ankheg','rustmonster'],'ore_gallery')]);
+  T('“That’s grey-dwarf work,” Dorrin says, and spits. “Slavers. They mine with other people’s hands.” His cousin Hild holds the lantern while he talks.'),
+  C('investigation',13,'The chained door has been opened recently, from the other side.',{text:'Fresh scrapes on the floor, and they lead to a side passage. You know where the pickets will be.',set:'ambush'},{text:'You can’t tell which way they went.'}),
+  F('Duergar pickets and the rust monster they keep for breaking tools.',['duergar','rustmonster'],'adit_mouth'),
+  SV('dex',13,'The duergar rigged the old tracks. A loaded ore cart comes screaming down the rails.',{text:'You throw yourself flat between the sleepers.'},{text:'It clips you as it passes.',damage:'3d8',dtype:'bludgeoning'}),
+  CH('The adit forks. Hild says the left way is the old ore gallery. The right way is new, and smells of smoke.',[['Take the ore gallery','gallery'],['Follow the smoke','smoke']]),
+  F('An ankheg bursts out of the ore face.',['ankheg'],'ore_gallery',{id:'gallery',goto:'end'}),
+  C('stealth',13,'A duergar cook fire, and two grey dwarves arguing over dice.',{text:'You take them by surprise.',set:'ambush',goto:'camp'},{text:'One looks up mid-throw.',goto:'camp'},{id:'smoke'}),
+  F('The duergar dice-players reach for their mattocks.',['duergar','duergar'],'ore_gallery',{id:'camp'}),
+  C('investigation',13,'Their packs.',{text:'Coin, a map of the upper adit, and a healing draught.',gold:80,potion:1},{text:'Mostly rocks. Duergar collect rocks.'}),
+  T('Beyond, the passage drops toward a second gallery, and a sound like someone singing in stone.',{id:'end'})]);
+
 Q('iu2','ironhill',6,'Stone eyes',
   'The second gallery is full of statues of miners, each one mid-scream.',
   'With the basilisk dead, the dwarves start carrying the statues up into the light. Maren thinks she can wake some.',300,
   {unlock:['watchtower'],res:{stone:30},note:'The dwarves want a lookout over the adit. The watchtower can be built.'},[
   T('The statues are very good. Too good. One is wearing a real leather apron.'),
-  F('A gargoyle unfolds from among them, with a duergar handler.',['gargoyle','duergar'],'statue_hall'),
-  C('stealth',14,'The basilisk’s den is ahead. You must not meet its eyes.',{text:'You come at it using a polished shield as a mirror.',set:'ambush'},{text:'You look. Your arm goes grey and cold to the elbow before you tear your eyes away.',damage:'3d10',dtype:'necrotic'}),
-  F('The basilisk uncoils.',['basilisk'],'basilisk_den')]);
+  C('nature',14,'Hild asks what could do this.',{text:'A basilisk. Its gaze works through its eyes, so a mirror turns it back. You strap a polished shield to your arm.',set:'mirror'},{text:'Something with very bad eyes, you think.'}),
+  F('A gargoyle unfolds from among the statues.',['gargoyle'],'statue_hall'),
+  F('The basilisk’s keepers.',['duergar','duergar'],'basilisk_den'),
+  CHAL('The basilisk’s den is beyond a maze of statues, and you must not meet its eyes. Feel your way through.',
+    [['perception',14,'Listen for its breathing','You know where it isn’t.','Echoes everywhere.'],['stealth',14,'Move without a sound','It doesn’t stir.','It shifts toward you.'],['survival',14,'Follow the scuff marks','They lead around it.','They lead to it.'],['investigation',14,'Read the statues’ poses','They all face the same way. Away is safe.','You can’t tell.']],
+    {text:'You come at the den from behind.',set:'ambush'},{text:'You look. Your arm goes grey and cold to the elbow before you tear your eyes away.',damage:'3d10',dtype:'necrotic'}),
+  F('The basilisk uncoils.',['basilisk'],'basilisk_den',{weak:'mirror'}),
+      C('medicine',14,'One of the statues is still warm.',{text:'Maren’s salve and a long night: a young miner coughs, blinks, and asks what year it is.',heal:'3d8'},{text:'It’s cold by morning.'})]);
+
 Q('iu3','ironhill',7,'The slick galleries',
   'Something has eaten the timber props in the lower galleries. And the rails. And a mule.',
   'Under the slime the miners find a seam that isn’t iron. It shines like the moon.',400,
   {unlock:['market'],res:{moonsilver:3},note:'Ore buyers start arriving. The market can be built.'},[
   T('The walls glisten. The floor glistens. The floor is moving.'),
-  F('A cube of clear jelly slides round the corner, a miner’s skeleton floating inside, and grey oozes drip from the roof.',['gelcube','grayooze','grayooze'],'slick_gallery'),
+  F('A cube of clear jelly slides round the corner, a miner’s skeleton floating inside, and grey oozes drip from the roof.',['gelcube','grayooze'],'slick_gallery'),
   SV('dex',14,'The rotted props give way.',{text:'You dive clear.'},{text:'Half the roof lands on you.',damage:'4d10',dtype:'bludgeoning'}),
-  F('The sump is their nest. Two more cubes fill it wall to wall.',['gelcube','gelcube'],'sump')]);
+  F('The duergar come to see why their oozes stopped eating.',['duergar','rustmonster','rustmonster'],'slick_gallery'),
+  CH('Beyond the collapse, the gallery splits: up a flooded shaft, or down a dry chute.',[['Swim the shaft','swim'],['Slide the chute','chute']]),
+  C('athletics',14,'Black water, cold enough to stop your heart.',{text:'You surface in an air pocket near the sump, behind the oozes.',set:'ambush',goto:'sump'},{text:'You come up gasping.',damage:'2d10',dtype:'cold',goto:'sump'},{id:'swim'}),
+  C('acrobatics',14,'The chute is steep and full of loose ore.',{text:'You ride it down like a sledge.',goto:'sump'},{text:'It’s steeper than it looked.',damage:'3d6',dtype:'bludgeoning',goto:'sump'},{id:'chute'}),
+  F('The sump is their nest. Two more cubes fill it wall to wall.',['gelcube','gelcube'],'sump',{id:'sump'}),
+  C('investigation',14,'Things the cubes couldn’t digest litter the sump.',{text:'Coins, a dwarf-made lantern, and something that tingles in your hand.',gold:150,loot:true},{text:'Mostly bones.'})]);
+
 Q('iu4','ironhill',8,'The slave road',
   'The duergar don’t mine their own ore. There’s a road under the hill, and people in chains walking it.',
   'Thirty people come blinking up out of the adit. Most have nowhere else to go.',500,
   {unlock:['chapel'],settlers:[[null,'freed from the slave road'],[null,'freed from the slave road'],['farmhand','freed from the slave road']],prosperity:1,note:'The freed need tending. The chapel can be built.'},[
-  T('You hear the chains before you see the lanterns.'),
-  F('The road’s overseer has two heads and one whip.',['ettin'],'slave_road'),
-  F('The duergar turn the mountain itself on you.',['earthelemental'],'chain_cavern')]);
+  T('You hear the chains before you see the lanterns. Thirty people shuffle along the road under guard.'),
+  CH('There are too many guards to fight all at once.',[['Disguise yourself as a guard','disguise'],['Start a riot in the line','riot'],['Ambush the column','ambush']]),
+  C('deception',15,'A duergar cloak and a lot of nerve.',{text:'You fall in at the rear and walk right up to the overseer.',set:'ambush',goto:'overseer'},{text:'A guard asks for a password you don’t have.',goto:'guards'},{id:'disguise'}),
+  CHAL('Pass word down the line without the guards hearing, and choose the moment.',
+    [['persuasion',15,'Steady the frightened','They’re ready.','Someone panics.'],['stealth',15,'Pass a file down the line','The chains are filed.','A guard sees the file.'],['insight',15,'Pick the moment','The guards look away.','Wrong moment.'],['intimidation',15,'Cow the nearest guard','He freezes.','He calls out.']],
+    {text:'Thirty prisoners turn on their guards at once. The fight is short.',goto:'overseer'},{text:'The riot is ragged. The guards rally.',goto:'guards'},{id:'riot'}),
+  T('You choose your ground and wait in the dark.',{id:'ambush',set:'ambush'}),
+  F('The column’s guards.',['duergar','duergar'],'slave_road',{id:'guards'}),
+  F('The road’s overseer has two heads and one whip.',['ettin'],'slave_road',{id:'overseer'}),
+  F('The duergar turn the mountain itself on you.',['earthelemental'],'chain_cavern'),
+  C('persuasion',15,'The freed people don’t know where to go.',{text:'“Hollowmere,” you tell them. They believe you.',heal:'2d10'},{text:'Some follow you home. Some just walk.'})]);
+
 Q('iu5','ironhill',9,'The gate of Urgosh',
   'The slave road ends at a gate four fathoms high, carved with a hammer breaking a chain backwards.',
   'The gate stands open. The village above starts raising a palisade, just in case.',650,
   {unlock:['palisade'],res:{stone:40},note:'The village wants a palisade. It can be built.'},[
   T('Coalheart Hold. The gate’s guardians have been watching you since you came round the last bend.'),
-  F('Three gargoyles step off the lintel.',['gargoyle','gargoyle','gargoyle'],'hold_gate'),
-  C('athletics',15,'The gate’s counterweight can be dropped, if you can reach it.',{text:'You ride the chain up and kick the pin loose.',set:'ambush'},{text:'The chain runs wild.',damage:'4d10',dtype:'bludgeoning'}),
-  F('In the treasury, a xorn is eating the Thane’s gems. It objects to visitors.',['xorn'],'hold_treasury')]);
+  C('history',15,'Dorrin’s grandmother told stories about this gate.',{text:'The gargoyles were carved to guard the gate, not the hold. Get past the threshold and they stop.',set:'lore'},{text:'You remember the stories, not the useful parts.'}),
+  F('Two gargoyles step off the lintel.',['gargoyle','gargoyle'],'hold_gate',{if:'!lore'}),
+  CHAL('The gate’s counterweight can be dropped, if you can reach it before the guardians do.',
+    [['athletics',15,'Climb the chain','You get higher.','You slip.','2d8','bludgeoning'],['acrobatics',15,'Run the lintel','Steady.','Wobble.'],['investigation',15,'Find the release pin','There it is.','No pin here.'],['sleight',15,'Pick the winch lock','Click.','Snap.']],
+    {text:'You ride the chain up and kick the pin loose. The gate swings open.',set:'ambush'},{text:'The chain runs wild.',damage:'4d10',dtype:'bludgeoning'}),
+  T('Inside, the hold’s outer hall. The duergar have heard the gate.'),
+  F('The outer watch.',['duergar','gargoyle'],'hold_gate'),
+  F('In the treasury, a xorn is eating the Thane’s gems. It objects to visitors.',['xorn'],'hold_treasury'),
+  C('investigation',15,'The treasury.',{text:'The xorn left the gold. It doesn’t eat gold.',gold:300,loot:true},{text:'The xorn ate most of it.'})]);
+
 Q('iu6','ironhill',10,'The Coalheart throne',
   'Thane Urgosh Coalheart has ruled the dark under your hill for three hundred years. He would like his slaves back.',
   '',900,{prosperity:4,note:'Hollowmere is a village.'},[
   T('The great hall of Coalheart Hold has fallen in on one side. Things live in the rubble.'),
-  F('An umber hulk shoulders out of the collapse.',['umberhulk'],'collapsed_hall'),
-  T('Urgosh sits on a throne of black iron, a maul across his knees. “You stole my property,” he says. “I’ll take it out of your hide, and then out of your village.”'),
-  F('The Thane rises.',['thane'],'coalheart_throne'),
+  F('Gargoyles and duergar wardens guard the collapse.',['gargoyle','duergar','duergar'],'collapsed_hall'),
+  CH('Two ways to the throne: through the forge floor, or the old mine-shafts.',[['Through the forge','forge'],['Through the shafts','shafts']]),
+  F('The forge floor shakes. The Thane has loosed his hunting beasts.',['ankheg','rustmonster'],'forge_floor',{id:'forge',goto:'throne'}),
+  CHAL('The shafts are a maze of ladders and dead ends.',
+    [['athletics',16,'Climb','Up.','The ladder breaks.','3d6','bludgeoning'],['survival',16,'Feel for fresh air','This way.','Dead end.'],['perception',16,'Listen for the forge','Close now.','Echoes.'],['stealth',16,'Avoid the patrols','Unseen.','Seen.']],
+    {text:'You come out behind the throne.',set:'ambush',goto:'throne'},{text:'You come out in a guard room.',goto:'guard'},{id:'shafts'}),
+  F('The Thane’s guard.',['duergar','duergar','duergar'],'coalheart_throne',{id:'guard'}),
+  T('Urgosh sits on a throne of black iron, a maul across his knees. “You stole my property,” he says. “I’ll take it out of your hide, and then out of your village.”',{id:'throne'}),
+  C('insight',16,'Three hundred years on a throne. You look for the crack.',{text:'He hasn’t fought anyone in a century. He fights like a statue.',set:'weak'},{text:'He looks like iron all the way through.'}),
+  F('The Thane rises.',['thane'],'coalheart_throne',{weak:'weak'}),
   CH('The Thane is dead on his own steps. The hold’s thralls, hundreds of them, are waiting to hear what happens now.',[['Free the hold','free'],['Seal the hold forever','seal'],['Claim the forge for Hollowmere','claim']]),
   END('free','You break the first chain yourself. The sound of the rest goes on all night.',{flag:'holdFreed',workers:[['Durra','dwarf'],['Hask','dwarf']],prosperity:2}),
   END('seal','The dwarves mortar the great door shut and Maren wards it. Nothing below will trouble the valley again.',{flag:'holdSealed',res:{stone:80}}),
   END('claim','You sit, briefly, on the black iron throne. The forge is yours, and so is its debt.',{flag:'holdClaimed',gold:1200,res:{moonsilver:6}}),
   FIN('You climb back up to daylight. Somebody has hung lanterns all the way down the adit.')]);
-
 /* ---------- LEVELS 5-10: THE BLACK SAIL ---------- */
 Q('bs1','blacksail',5,'Smoke on the Mere',
   'Three fishing boats burned at their moorings last night. A black rag was nailed to the jetty.',
   'The cove is cleared. The fisher families who’d fled start drifting back.',250,
   {unlock:['watchtower'],settlers:[['farmhand','a fisher who came back']],note:'The fishers want a watch on the water. The watchtower can be built.'},[
-  T('“A third of the catch,” old Hobb the netmaker tells you. “Or the boat. That’s the offer. Captain Crane’s compliments.”'),
-  F('The collection crew is still on the jetty, laughing.',['thug','scout'],'burned_jetty'),
-  F('Their boats are drawn up in a cove under the cliffs.',['banditcaptain','thug'],'smuggler_cove')]);
+  T('“A third of the catch,” old Hobb the netmaker tells you. “Or the boat. That’s the offer. Captain Crane’s compliments.” The collectors are still on the jetty, drinking.'),
+  CH('How do you deal with the collection crew?',[['Pay them, and follow them home','follow'],['Run them off the jetty','jetty']]),
+  C('stealth',13,'You pay, then shadow their boat along the shore.',{text:'They lead you straight to their cove, and never look back.',set:'ambush',goto:'cove'},{text:'One of them looks back, and they row harder.',goto:'cove'},{id:'follow'}),
+  F('The collection crew put down their mugs.',['thug','scout'],'burned_jetty',{id:'jetty'}),
+  C('intimidation',13,'You hold one of them over the edge of the jetty by his collar.',{text:'He tells you where the cove is, and how many are there.',set:'ambush'},{text:'He laughs at you, and you drop him in.'}),
+  T('The pirates’ cove is under the cliffs, with boats drawn up on the shingle.',{id:'cove'}),
+  F('The cove’s lookouts spot you on the path.',['scout','scout'],'smuggler_cove'),
+  SV('dex',13,'The cliff path is slick with spray.',{text:'You keep your footing.'},{text:'You slide down the last part on your back.',damage:'2d6',dtype:'bludgeoning'}),
+  F('The cove’s keeper, a bandit captain with a pistol in each hand.',['banditcaptain'],'smuggler_cove'),
+  C('investigation',13,'Their stores.',{text:'The stolen catch, a strongbox, and a ledger of who has paid.',gold:100},{text:'They’d already sold the catch.'})]);
+
 Q('bs2','blacksail',6,'What the nets dragged up',
   'The pirates aren’t alone on the Mere. Something with webbed hands is cutting nets and taking the fishers who mend them.',
   'With the shallows safe, the catch doubles. Corwin starts buying fish by the barrel.',300,
   {unlock:['market'],res:{food:25},note:'There’s fish to sell. The market can be built.'},[
   T('The water in the reed beds is the wrong kind of still.'),
-  F('A merrow and a sahuagin raider rise out of the shallows.',['merrow','sahuagin'],'reed_shallows'),
-  F('Their captives are in a drowned boathouse, under guard.',['merrow','sahuagin','sahuagin'],'sunken_boathouse')]);
+  C('nature',14,'Hobb shows you a cut net.',{text:'Sahuagin. They hate bright light. A lantern on a pole will make them flinch.',set:'weak'},{text:'Something with claws, you say. Hobb could have told you that.'}),
+  F('A merrow rises out of the shallows.',['merrow'],'reed_shallows',{weak:'weak'}),
+  F('Sahuagin scouts lie in wait in the reeds.',['sahuagin','sahuagin'],'reed_shallows'),
+  CHAL('Their trail leads out across the mudflats as the tide turns. Cross before it comes in.',
+    [['survival',14,'Read the tide','You know where the channels are.','The water is rising faster than you thought.'],['athletics',14,'Wade fast','You make good time.','The mud grabs your boots.'],['acrobatics',14,'Hop the rocks','Sure-footed.','You slip.','2d6','bludgeoning'],['perception',14,'Spot the firm ground','There.','That wasn’t firm.']],
+    {text:'You reach the boathouse with dry knees.'},{text:'You reach the boathouse soaked and late. They heard you splashing.',set:'alarm',clock:1}),
+  F('Their captives are in a drowned boathouse, under guard.',['merrow','sahuagin'],'sunken_boathouse'),
+  C('medicine',14,'Two fishers are tied in the boathouse, half drowned.',{text:'You get them breathing. One presses a lucky coin into your hand, and it is lucky.',loot:true},{text:'You get them home. Ilsa does the rest.'})]);
+
 Q('bs3','blacksail',7,'The press gang',
   'Crane is short of hands. Her press gang took eleven people from the lower farms in one night.',
   'Eleven taken, fourteen brought home: three were pirates who’d had enough. One of them is a blacksmith.',400,
   {unlock:['smithy'],settlers:[['builder','a pressed sailor who jumped ship'],[null,'a pressed sailor who jumped ship'],['watch','a pirate who changed sides']],note:'A ship’s smith has joined you. The smithy can be built.'},[
-  T('The pressed men are held in a stockade on Gull Island until the next ship comes for them.'),
-  F('The gate crew.',['berserker','scout','scout'],'stockade_gate'),
-  C('deception',14,'A swagger and a borrowed coat might get you across the yard.',{text:'“Captain’s orders,” you say, and nobody argues.',set:'ambush'},{text:'“That’s my coat,” says someone behind you.',damage:'3d8',dtype:'slashing'}),
-  F('The press-master and his bully.',['veteran','thug'],'stockade_yard')]);
+  T('The pressed men are held in a stockade on Gull Island until the next ship comes for them. You row out at dusk.'),
+  CH('The stockade has a gate on the beach and a rotten back wall.',[['Bluff through the gate','bluff'],['Break in at the back','back']]),
+  C('deception',14,'A swagger and a borrowed coat might get you across the yard.',{text:'“Captain’s orders,” you say, and nobody argues.',set:'ambush',goto:'yard'},{text:'“That’s my coat,” says someone behind you.',goto:'gate'},{id:'bluff'}),
+  C('athletics',14,'You shoulder the rotten planks.',{text:'They give with barely a sound.',set:'ambush',goto:'yard'},{text:'They give with a crash.',set:'alarm',goto:'gate'},{id:'back'}),
+  F('The gate crew.',['berserker','scout'],'stockade_gate',{id:'gate'}),
+  T('The yard: pens, a whipping post, a longhouse. The prisoners are in the pens.',{id:'yard'}),
+  CHAL('Get the prisoners out before the press-master notices.',
+    [['sleight',14,'Pick the pen locks','Open.','The pick snaps.'],['persuasion',14,'Keep them calm','Quiet as mice.','Someone shouts for joy.'],['stealth',14,'Lead them to the boats','Unseen.','A lantern swings toward you.'],['athletics',14,'Carry the injured','Lifted.','Too heavy.']],
+    {text:'The prisoners are in the boats before anyone notices.'},{text:'Half of them are out when the bell starts ringing.',set:'alarm'}),
+  F('The press-master.',['veteran'],'stockade_yard',{add:ADD(['scout'],'A lookout comes down from the tower.')}),
+  F('Two of his bullies were asleep in the longhouse. Not any more.',['thug','thug'],'stockade_yard'),
+  C('investigation',14,'The press-master’s longhouse.',{text:'His pay chest, and a list of the farms Crane means to hit next.',gold:180},{text:'He keeps nothing useful here.'})]);
+
 Q('bs4','blacksail',8,'The weeping rock',
   'Crane’s ships always have the wind. Hobb says she buys it, from something that lives under the Weeping Rock.',
   'Without the hag’s winds the black sail is just another ship. Maren blesses the fleet from the shore.',500,
   {unlock:['chapel'],hearts:{maren:1},note:'The fishers want their boats blessed. The chapel can be built.'},[
   T('The rock weeps salt water from a hundred holes, and something inside is singing off-key.'),
-  F('The hag and her court.',['seahag','merrow','sahuagin'],'weeping_rock'),
-  SV('wis',14,'Her voice gets into your head and offers you a wind of your own.',{text:'You decline.'},{text:'You lean toward the water before you catch yourself.',damage:'4d8',dtype:'psychic'}),
-  F('The tide pool behind her throne is not empty.',['waterweird','merrow'],'tide_pool')]);
+  C('religion',15,'Maren gives you a charm against hag-song, if you can remember the words.',{text:'You remember them.',set:'charm'},{text:'You remember most of them.'}),
+  CHAL('The sea-cave is only reachable at low tide, through a maze of tide pools.',
+    [['athletics',15,'Swim the gaps','Across.','The current takes you.','2d8','bludgeoning'],['perception',15,'Spot the stepping stones','There.','That one moved.'],['survival',15,'Time the waves','Now!','Too late.','2d6','bludgeoning'],['acrobatics',15,'Leap the pools','Clean jump.','Splash.']],
+    {text:'You reach the cave dry and quiet.',set:'ambush'},{text:'You reach the cave half drowned.',damage:'2d8',dtype:'cold'}),
+  F('The hag’s court.',['merrow','sahuagin'],'weeping_rock'),
+  SV('wis',15,'Her voice gets into your head and offers you a wind of your own.',{text:'You decline.'},{text:'You lean toward the water before you catch yourself.',damage:'4d8',dtype:'psychic'},{if:'!charm'}),
+  F('The sea hag rises out of the pool.',['seahag'],'weeping_rock'),
+  F('The tide pool behind her throne is not empty.',['waterweird','merrow'],'tide_pool'),
+  C('arcana',15,'The hag kept the winds in bottles.',{text:'You smash every one except the last, which you keep. It hums.',loot:true},{text:'You smash them all. Outside, the weather goes strange for a day.'})]);
+
 Q('bs5','blacksail',9,'Cutting out the Kestrel',
   'To reach Crane’s flagship you need a ship of your own. The pirates have a fast sloop moored upriver.',
   'The Kestrel is yours. The village rings its landing with a palisade in case Crane comes to take her back.',650,
   {unlock:['palisade'],res:{timber:40},note:'The village wants a palisade. It can be built.'},[
   T('You go over the side at midnight with a knife in your teeth, exactly like the stories.'),
-  F('The anchor watch are veterans, and awake.',['veteran','veteran'],'kestrel_deck'),
-  F('You pole her down the mangrove channel. Something enormous follows.',['giantcroc'],'mangrove_channel')]);
+  CH('The sloop has an anchor watch and a shore party drinking on the bank.',[['Board from the water','water'],['Deal with the shore party first','shore']]),
+  C('stealth',15,'You swim out under the stern.',{text:'You’re on deck before the watch turns round.',set:'ambush',goto:'deck'},{text:'The watch hears the drip of water on the deck.',goto:'deck'},{id:'water'}),
+  F('The shore party stagger up from their fire.',['berserker','scout'],'mangrove_channel',{id:'shore'}),
+  F('The anchor watch are veterans, and awake.',['veteran'],'kestrel_deck',{id:'deck'}),
+  CHAL('Get the Kestrel under way, alone, in the dark.',
+    [['athletics',15,'Haul the anchor','Up.','It sticks.'],['survival',15,'Read the river','You find the channel.','Sandbar.'],['acrobatics',15,'Work the rigging','Sail’s up.','You slip.','2d6','bludgeoning'],['investigation',15,'Find the sloop’s tricks','A hidden lever drops the keel.','Nothing.']],
+    {text:'The Kestrel slides away down the channel.'},{text:'You get her moving, slowly. Something big has noticed.',set:'alarm'}),
+  F('Something enormous follows you down the mangrove channel.',['giantcroc'],'mangrove_channel',{add:ADD([],'A sahuagin rider clings to its back.')}),
+  C('investigation',15,'Crane’s cabin on the Kestrel.',{text:'Charts, a purse, and the flagship’s signal book.',gold:200,set:'signals'},{text:'Just charts.'})]);
+
 Q('bs6','blacksail',10,'The black sail',
   'Captain Redwater Crane has never lost a boarding action. Neither have you.',
   '',900,{prosperity:4,note:'Hollowmere is a village.'},[
   T('The flagship comes out of the morning mist with her guns run out. You put the Kestrel straight at her.'),
-  F('Her champion meets you at the rail.',['gladiator'],'flagship_gangway'),
+  CHAL('Close with the flagship under her guns.',
+    [['survival',16,'Steer through the mist','You come in under the bow.','A broadside rakes you.','3d8','bludgeoning'],['deception',16,'Fly false colors','They hesitate.','They don’t.'],['athletics',16,'Swing across early','You’re aboard.','You fall short.','2d8','bludgeoning'],['perception',16,'Spot the gun crews','You time the dash.','You don’t.']],
+    {text:'You’re alongside before a single gun fires.',set:'ambush'},{text:'You board her, battered.'}),
+  F('Her champions meet you at the rail.',['veteran','scout'],'flagship_gangway'),
+  F('Her first mate holds the deck.',['banditcaptain','thug'],'flagship_deck'),
   T('Crane is waiting in the great cabin with a glass of wine and a drawn rapier. “You’ve cost me a fortune,” she says pleasantly. “Let’s see what you’re worth.”'),
-  F('Captain Crane salutes.',['piratequeen'],'great_cabin'),
+  C('insight',16,'She is watching you the way you are watching her.',{text:'She steps forward on every third word. You’ll be ready.',set:'weak'},{text:'You can’t read her at all.'}),
+  F('Captain Crane salutes.',['piratequeen'],'great_cabin',{weak:'weak'}),
   CH('Crane sits against the bulkhead, rapier out of reach, grinning with blood on her teeth.',[['Strike her colors and scatter the fleet','strike'],['Offer her a letter of marque','marque'],['Take the flagship for Hollowmere','ship']]),
   END('strike','The black sail comes down. By nightfall her captains are fighting each other.',{flag:'sailStruck',prosperity:2}),
   END('marque','“Privateer,” Crane says, tasting the word. “It has a ring.” She signs.',{flag:'privateers',workers:[['Bosun Pell','human'],['Marrow','human']],defense:1}),
@@ -1096,150 +1266,295 @@ Q('sb1','skybreaker',11,'Stones from a clear sky',
   {settlers:[['farmhand','whose farm was flattened'],['farmhand','whose farm was flattened']],prosperity:1},[
   T('The shadow has been over the valley for three days: a castle on a cloud, moored to Watch Hill by a chain with links as big as cottages.'),
   F('A hill giant is loading your grain into a net.',['hillgiant'],'crushed_fields'),
-  F('The rest of the tithe party.',['ettin','ogre','ogre'],'tithe_camp')]);
+  CHAL('The giants’ ogre carters are driving the harvest wagons toward the chain. Stop the wagons before they reach it.',
+    [['animal',16,'Turn the oxen','They wheel round.','They stampede.','3d8','bludgeoning'],['athletics',16,'Jam a wheel','Crack.','It drags you.','3d6','bludgeoning'],['intimidation',16,'Roar at the carters','They flinch.','They laugh.'],['sleight',16,'Cut the traces','Free.','Too slow.']],
+    {text:'The wagons stop in the lane. The carters run to their masters.'},{text:'Half the harvest is in the nets before you stop it.',set:'alarm'}),
+  F('The ogre carters.',['ogre','ogre'],'tithe_camp'),
+  C('investigation',16,'The tithe-master’s tally sticks.',{text:'They show exactly where every steading’s grain is hidden. You get most of it back.',gold:300},{text:'They’re in Giant.'}),
+  F('The tithe-master and his guard.',['ettin','ogre'],'tithe_camp',{add:ADD(['ogre'],'One more carter lumbers up, furious.')})]);
+
 Q('sb2','skybreaker',12,'The anchor chain',
   'The only way up is the chain. Things nest on it.',
   'You stand on the lowest cloud. Below, the masons are already rebuilding the hill fort in stone.',1500,{res:{stone:60},prosperity:1},[
   F('A wyvern stoops on you at the foot of the chain.',['wyvern'],'anchor_hill'),
-  C('athletics',16,'Four hundred feet of iron links, slick with cloud.',{text:'You climb like you were born to it.',set:'ambush'},{text:'You slip, and catch yourself forty feet lower.',damage:'6d6',dtype:'bludgeoning'}),
-  F('The chain’s roosts are full.',['manticore','manticore','manticore'],'chain_links')]);
+  C('nature',16,'Ilsa knows wyverns.',{text:'The manticores above nest by the third bend. Their tails throw high: hug the links.',set:'weak'},{text:'She says “be careful,” which is true but not useful.'}),
+  CHAL('Four hundred feet of iron links, slick with cloud.',
+    [['athletics',16,'Climb hand over hand','Higher.','You slip.','4d6','bludgeoning'],['acrobatics',16,'Swing between links','Clean.','Dangling.'],['survival',16,'Rope yourself on','Safe.','The rope frays.']],
+    {text:'You climb like you were born to it.',set:'ambush'},{text:'You slip, and catch yourself forty feet lower.',damage:'6d6',dtype:'bludgeoning'}),
+  F('The chain’s roosts are full.',['manticore','manticore'],'chain_links',{weak:'weak'}),
+  F('Something has been eating the manticores’ eggs.',['griffon','griffon'],'chain_links'),
+  C('perception',16,'A wyvern’s nest is woven into the links.',{text:'In among the bones: a giant’s ring, and a purse.',gold:250,loot:true},{text:'Just bones.'})]);
+
 Q('sb3','skybreaker',13,'The cloud stair',
   'Above the chain, a stair of solid cloud winds up to the castle gate.',
   'The gate is open. The wind through it sounds like breathing.',1900,{prosperity:1},[
-  F('A stone giant gatekeeper bars the stair.',['stonegiant'],'cloud_stair'),
-  F('The wind itself guards the court, and harpies ride it.',['airelemental','harpy','harpy'],'wind_court')]);
+  CH('The stair climbs past a gatehouse. You could challenge the gatekeeper, or try to slip past in the fog.',[['Challenge him','gate'],['Slip past in the fog','fog']]),
+  C('stealth',17,'The fog is thick, but the gatekeeper has very good ears.',{text:'You’re past.',set:'ambush',goto:'court'},{text:'“Who goes?”',goto:'gate'},{id:'fog'}),
+  F('A hill giant gatekeeper bars the stair.',['hillgiant'],'cloud_stair',{id:'gate'}),
+  T('The outer court is open to the sky, and the wind has teeth.',{id:'court'}),
+  F('Harpies ride the wind over the court.',['harpy','harpy'],'wind_court'),
+  SV('str',17,'A gust tries to throw you off the edge of the cloud.',{text:'You hold on.'},{text:'You catch the edge with your fingertips.',damage:'6d6',dtype:'bludgeoning'}),
+  F('The court’s keepers come out of the wind.',['airelemental','griffon'],'wind_court'),
+  C('arcana',17,'The castle runs on a wind-engine.',{text:'You jam its intake. Every gust in the castle dies for an hour.',set:'calm'},{text:'You can’t tell how it works.'})]);
+
 Q('sb4','skybreaker',14,'The larder of giants',
   'The stolen harvest is here. So are the people who were standing next to it.',
   'Forty captives go down the chain in grain nets. Forty more mouths, and forty more pairs of hands.',2300,
   {settlers:[[null,'rescued from the giants’ larder'],[null,'rescued from the giants’ larder'],['builder','rescued from the giants’ larder']],res:{food:60},prosperity:1},[
-  F('The cook has one eye and a cleaver.',['cyclops','ogre'],'giant_larder'),
-  F('The cold cellars are kept cold by their keeper.',['frostgiant'],'cold_cellars')]);
+  T('The larder is enormous. Hams like hillsides, cheeses like millstones, and a cage of people at the back.'),
+  CH('The cook is busy at the far end.',[['Free the captives quietly','quiet'],['Go for the cook','cook']]),
+  CHAL('Get forty people out of a giant’s larder without the cook noticing.',
+    [['sleight',17,'Pick the cage','Open.','The pick snaps.'],['stealth',17,'Lead them between the shelves','Unseen.','A shelf topples.'],['persuasion',17,'Keep them quiet','Silence.','A child cries.'],['deception',17,'Distract the cook','He turns away.','He turns toward you.']],
+    {text:'The captives are out. The cook never looks up.',set:'ambush',goto:'cook'},{text:'The cook drops his cleaver and turns.',set:'alarm',goto:'cook'},{id:'quiet'}),
+  F('The cook has one eye and a cleaver.',['cyclops'],'giant_larder',{id:'cook',add:ADD(['ogre'],'A scullion comes running.')}),
+  SV('con',17,'The cold cellars are colder than winter.',{text:'You push through.'},{text:'Frost forms in your lungs.',damage:'5d8',dtype:'cold'}),
+  F('The cellars have guards.',['ettin','ogre'],'cold_cellars'),
+  F('The cold cellars are kept cold by their keeper.',['frostgiant'],'cold_cellars'),
+  C('investigation',17,'The keeper’s strongroom.',{text:'Giant-sized coins. You take as many as you can lift.',gold:500,loot:true},{text:'Locked with a giant-sized lock.'})]);
+
 Q('sb5','skybreaker',15,'The sky menagerie',
   'Orvald collects flying things. He has taken an interest in the valley’s griffon nests.',
   'You open every cage. The sky over Hollowmere is full of wings for a week.',2800,{prosperity:2},[
-  F('The menagerie.',['chimera','griffon','griffon'],'menagerie'),
-  F('The falconer is a cloud giant, and she loves her birds.',['cloudgiant'],'falconer_tower')]);
+  T('A courtyard of enormous cages. Some hold griffons from the valley. One holds something with three heads.'),
+  C('animal',17,'The caged griffons are frantic.',{text:'You calm them. When you open their cages, they fight beside you.',set:'griffons'},{text:'They screech and batter at the bars.'}),
+  F('The menagerie’s keepers.',['chimera'],'menagerie',{if:'!griffons'}),
+  F('The chimera breaks loose, and the griffons go for its throat.',['chimera'],'menagerie',{if:'griffons'}),
+  CHAL('The falconer’s tower has no stairs, only perches. Climb.',
+    [['athletics',17,'Perch to perch','Up.','Down.','4d6','bludgeoning'],['acrobatics',17,'Leap the gaps','Clean.','Not quite.'],['animal',17,'Borrow a griffon','It carries you.','It drops you.','3d6','bludgeoning'],['stealth',17,'Climb in the shadow side','Unseen.','Seen.']],
+    {text:'You reach the top without being seen.',set:'ambush'},{text:'You reach the top, bruised. She’s waiting.'}),
+  F('The falconer’s birds.',['griffon','griffon','harpy','harpy'],'falconer_tower'),
+  F('The falconer is a cloud giant, and she loves her birds.',['cloudgiant'],'falconer_tower'),
+  C('insight',17,'The falconer, beaten, tells you about Orvald.',{text:'“He fights with lightning, and the lightning goes to the highest metal. Stand low.”',set:'weak'},{text:'She says nothing.'})]);
+
 Q('sb6','skybreaker',16,'The Tempest-Thane',
   'Orvald, Tempest-Thane, last lord of a drowned kingdom, sits on a throne of thunderheads and will not be told no by something your size.',
   '',3500,{prosperity:4,note:'Hollowmere is a town.'},[
-  F('The storm gallery.',['airelemental','airelemental'],'storm_gallery'),
-  T('“I took what a lord takes,” Orvald says, and the hall shakes with it. “Show me what a mayor takes.”'),
-  F('The Tempest-Thane draws a sword made of lightning.',['stormgiant'],'throne_of_storms'),
+  F('The storm gallery.',['airelemental'],'storm_gallery'),
+  CH('The antechamber has two doors: the household guard’s barracks, and the bridge of clouds.',[['Through the barracks','barracks'],['Across the bridge of clouds','bridge']]),
+  F('His household guard.',['ettin','ettin'],'thane_antechamber',{id:'barracks',goto:'throne'}),
+  CHAL('The bridge of clouds is half there, and the wind is trying to take it.',
+    [['acrobatics',18,'Run it','Across a span.','The cloud gives way.','5d6','bludgeoning'],['arcana',18,'Read the weave','You know which clouds are solid.','You don’t.'],['athletics',18,'Leap','Made it.','Short.','4d6','bludgeoning'],['perception',18,'Watch the wind','You time it.','You mistime it.']],
+    {text:'You come out in the throne room, behind the throne.',set:'ambush',goto:'throne'},{text:'You come out in the throne room, battered.',goto:'throne'},{id:'bridge'}),
+  T('“I took what a lord takes,” Orvald says, and the hall shakes with it. “Show me what a mayor takes.”',{id:'throne'}),
+  F('The Tempest-Thane draws a sword made of lightning.',['stormgiant'],'throne_of_storms',{weak:'weak'}),
   CH('Orvald kneels, and the whole castle tilts. The anchor chain creaks below.',[['Cut the anchor and let it drift','cut'],['Take the castle for Hollowmere','take'],['Accept his oath of peace','oath']]),
   END('cut','One blow on the chain’s keystone. The castle slides away east on the wind.',{flag:'castleCut',prosperity:2}),
   END('take','You sit on the throne of storms. It is far too big, and the view is extraordinary.',{flag:'castleTaken',defense:2}),
   END('oath','Orvald lays his sword at your feet. It is longer than your house.',{flag:'giantPeace',gold:3000,prosperity:2}),
   FIN('You go down the chain for the last time. The whole town is waiting at the bottom.')]);
-
 /* ---------- LEVELS 11-16: THE CRIMSON LEDGER ---------- */
 Q('cl1','crimsonledger',11,'The founders’ signature',
   'Maren found a second page to Hollowmere’s charter. Three bearded gentlemen with glaives arrived the same hour to serve notice.',
   'The notice is served, and returned, on the point of a blade. The village digs in.',1200,{prosperity:1,hearts:{maren:1}},[
   T('“Two hundred years of prosperity,” Maren reads, white-faced, “in exchange for the valley and all souls dwelling therein. Signed by all five founders. It’s why they left.”'),
-  F('The process servers.',['beardeddevil','beardeddevil','imp','imp'],'chapel_vault'),
-  F('The notary and his clerk.',['barbeddevil','imp'],'notary_office')]);
+  F('The process servers.',['beardeddevil','imp'],'chapel_vault'),
+  C('religion',16,'Maren asks you to read the seal on the notice.',{text:'Malphezar the Collector, a fiend of contracts. Devils bound by a contract can’t cross a line of salt you’ve signed your name in.',set:'salt'},{text:'It’s a seal. It looks expensive.'}),
+  CH('The notary has set up in the old tithe barn.',[['Walk in and demand to read the contract','demand'],['Salt the doors first','salt','salt']]),
+  T('You lay a line of signed salt across every door but one. The notary’s clerks are trapped in the back.',{id:'salt',set:'ambush',goto:'barn'}),
+  T('You kick the barn door open.',{id:'demand'}),
+  F('The notary’s clerks.',['cultfanatic','cultfanatic'],'notary_office',{if:'!salt'}),
+  F('The notary and his clerk.',['barbeddevil','imp'],'notary_office',{id:'barn'}),
+  C('investigation',16,'The notary’s files.',{text:'A copy of the full contract, and a strongbox of infernal coin that spends perfectly well.',gold:300},{text:'Everything is in Infernal.'})]);
+
 Q('cl2','crimsonledger',12,'Collateral',
   'Hell takes security on its loans. Tonight the hounds came for the livestock. Tomorrow they come for the children.',
   'The brimstone road is cut. Families from the outlying farms move into town until this is over.',1500,
   {settlers:[['farmhand','who moved in from the outlying farms'],[null,'who moved in from the outlying farms']],prosperity:1},[
-  F('Hell hounds are driving the herds toward a crack in the hillside.',['hellhound','hellhound','hellhound'],'burning_pasture'),
-  F('The crack is a road, and the road has a warden and its hound.',['barbeddevil','hellhound'],'brimstone_road')]);
+  CHAL('Hell hounds are driving the herds toward a crack in the hillside. Save the farms first.',
+    [['animal',16,'Turn the herd','They wheel back.','They stampede past you.','3d8','bludgeoning'],['athletics',16,'Carry the children out','Safe.','Too slow.'],['survival',16,'Set a firebreak','It holds.','It doesn’t.','3d6','fire'],['persuasion',16,'Get the families moving','They come.','They argue.']],
+    {text:'Every family is inside the walls before the hounds arrive.'},{text:'Two farms burn.',set:'alarm'}),
+  F('Hell hounds are driving the herds toward a crack in the hillside.',['hellhound','hellhound'],'burning_pasture',{add:ADD(['hellhound'],'Another hound bounds out of the burning barn.')}),
+  SV('con',16,'The crack breathes out brimstone.',{text:'You hold your breath.'},{text:'You choke on it.',damage:'6d6',dtype:'poison'}),
+  F('The crack is a road, and the road has a warden.',['barbeddevil'],'brimstone_road'),
+  C('arcana',16,'The road can be closed, if you can find the keystone.',{text:'You pry it out. The road folds up behind you like a map.',loot:true},{text:'You collapse it the hard way, with a lot of hitting.'}),
+  F('Something comes up the road as it closes.',['barbeddevil'],'brimstone_road')]);
+
 Q('cl3','crimsonledger',13,'The silver-tongued',
   'Half the village now thinks signing is the sensible thing to do. A charming stranger has been explaining it to them.',
   'The advocate’s glamour breaks. People look at the pens in their hands and put them down.',1900,{prosperity:1,hearts:{bram:1,ilsa:1}},[
-  F('The advocate’s masquerade.',['succubus','succubus','imp','imp'],'masquerade'),
-  C('insight',17,'She offers you terms. They are very good terms.',{text:'You find the hook inside the bait.',set:'ambush'},{text:'You have the pen in your hand before you stop yourself.',damage:'6d8',dtype:'psychic'}),
-  F('Her enforcer does not bother with charm.',['chaindevil'],'witness_stand')]);
+  T('The Flagon has been taken over for a masked ball. Half the village is there, and the other half is queueing.'),
+  CHAL('Work the room. Find out who the advocate has already turned, without being turned yourself.',
+    [['insight',17,'Read the dancers','You spot the charmed.','They all look happy.'],['persuasion',17,'Talk someone out of it','One puts down her pen.','He signs in front of you.'],['deception',17,'Pose as a willing signer','The clerks trust you.','A clerk laughs at you.'],['performance',17,'Steal the dance floor','All eyes on you.','No one cares.']],
+    {text:'You know which guests are charmed, and the advocate doesn’t know who you are.',set:'ambush'},{text:'The advocate knows exactly who you are.',set:'alarm'}),
+  F('The advocate’s masquerade.',['succubus','imp'],'masquerade',{add:ADD(['succubus'],'Her sister steps out from behind a mask.')}),
+  C('insight',17,'She offers you terms. They are very good terms.',{text:'You find the hook inside the bait.'},{text:'You have the pen in your hand before you stop yourself.',damage:'6d8',dtype:'psychic'}),
+  F('Her enforcers do not bother with charm.',['beardeddevil','beardeddevil'],'witness_stand'),
+  F('The charmed guests, still dancing, try to drag you to the contract.',['cultfanatic','cultfanatic','cultfanatic'],'masquerade'),
+  C('medicine',17,'The charmed guests wake slowly.',{text:'Bram finds you a drink and won’t let you pay for it.',heal:'4d8'},{text:'Everyone has a headache.'})]);
+
 Q('cl4','crimsonledger',14,'Discovery',
   'Every contract has an original. Hollowmere’s is filed in an archive that is not, strictly speaking, in the world.',
   'You come back with the original contract, and a great many paper cuts.',2300,{prosperity:1},[
   T('The archive’s shelves go up out of sight. The filing clerks have barbs.'),
-  F('The stacks.',['barbeddevil','beardeddevil','cultfanatic'],'archive_stacks'),
-  F('The sealed records have a keeper made of bone.',['bonedevil'],'sealed_records')]);
+  CHAL('Find the right ledger in an archive with no index.',
+    [['investigation',17,'Follow the cross-references','Closer.','Dead end.'],['history',17,'Date the ledgers','Wrong century; next aisle.','You lose an hour.'],['arcana',17,'Feel for your town’s name','It pulls.','Nothing.'],['stealth',17,'Avoid the clerks','Unseen.','Seen.']],
+    {text:'You find the shelf, and the clerks don’t find you.',set:'ambush'},{text:'You find the shelf, and the clerks find you.',set:'alarm'}),
+  F('The stacks.',['barbeddevil','imp'],'archive_stacks',{add:ADD(['beardeddevil'],'More clerks arrive.')}),
+  SV('int',18,'The sealed records are written to drive readers mad.',{text:'You skim without reading.'},{text:'The words crawl.',damage:'6d8',dtype:'psychic'}),
+  F('The sealed records have a keeper with barbs.',['barbeddevil','imp'],'sealed_records'),
+  F('The archive’s wardens come for the thief.',['barbeddevil','beardeddevil'],'sealed_records'),
+  C('investigation',18,'The vault.',{text:'The original contract, and a dead devil’s purse.',gold:400,loot:true},{text:'The original contract. Nothing else is safe to touch.'})]);
+
 Q('cl5','crimsonledger',15,'The loophole',
   'Clause nine. Maren has read it forty times. There is a way out, and Hell will kill to keep you from reading it aloud in court.',
   'You have the clause, the witness and a court date. The whole town is coming to watch.',2800,{prosperity:2,hearts:{maren:2}},[
-  F('The river of ink has ferrymen.',['barbeddevil','hellhound','hellhound'],'river_of_ink'),
+  T('The loophole needs a witness: someone who saw the founders sign. There is one. He has been dead for two hundred years.'),
+  C('religion',18,'Maren can call his shade, if you can hold the circle.',{text:'Old Tobias Wren rises in the circle, and agrees to testify.',set:'witness'},{text:'The circle breaks. You will have to find his body.'}),
+  F('The river of ink has ferrymen.',['hellhound','hellhound'],'river_of_ink'),
   SV('int',18,'The clause is written to be forgotten as you read it.',{text:'You hold every word.'},{text:'It takes three readings, and each one hurts.',damage:'8d8',dtype:'psychic'}),
-  F('The clause’s guardian.',['bonedevil'],'clause_chamber')]);
+  F('The clause’s guardian.',['barbeddevil'],'clause_chamber'),
+  F('Hell sends a second guardian to make sure you don’t leave with it.',['chaindevil'],'clause_chamber',{if:'!witness'}),
+  C('history',18,'Tobias Wren remembers the signing.',{text:'“They signed under duress,” he says. “The ink was still wet when the devil came back to change it.” That’s the case.',set:'case'},{text:'He remembers the weather, mostly.'},{if:'witness'})]);
+
 Q('cl6','crimsonledger',16,'Court of the Collector',
   'Malphezar the Collector has never lost a case. He has also never had opposing counsel who could hit back.',
   '',3500,{prosperity:4,note:'Hollowmere is a town.'},[
   F('The bailiff.',['chaindevil'],'court_steps'),
+  CHAL('The jury is made of devils. Argue Hollowmere’s case anyway.',
+    [['persuasion',18,'Make the case','A juror nods.','A juror sneers.'],['history',18,'Cite the founders’ duress','The bench shifts.','The bench yawns.'],['insight',18,'Spot the bribed juror','You point him out.','Wrong juror.'],['intimidation',18,'Stare down the prosecution','He stammers.','He smiles.']],
+    {text:'The jury is split. Malphezar’s case has a crack in it.',set:'weak'},{text:'The jury rises as one, and comes for you.',set:'alarm'}),
+  F('The jury.',['beardeddevil','beardeddevil','imp'],'jury_box',{if:'alarm'}),
+  F('The Collector’s clerks bar the way to the bench.',['beardeddevil','beardeddevil','imp'],'jury_box'),
   T('“The matter of Hollowmere,” says Malphezar, unrolling the contract until it reaches the door. “Principal, interest and costs. How does the defendant plead?”'),
-  F('You plead with steel.',['collector'],'infernal_court'),
+  F('You plead with steel.',['collector'],'infernal_court',{weak:'weak'}),
   CH('Malphezar is pinned to his own bench. The contract floats between you, waiting for a pen.',[['Tear it up','tear'],['Rewrite it in Hollowmere’s favor','amend'],['Pay the principal in honest coin','pay']]),
   END('tear','Two hundred years of red ink goes up like flash paper.',{flag:'contractTorn',prosperity:2}),
   END('amend','You cross out one word and write another. Malphezar reads it, and screams.',{flag:'contractAmended',gold:4000}),
   END('pay','You count it out, to the copper. Nobody in Hell has ever simply paid. They have no idea what to do.',{flag:'contractPaid',prosperity:3,hearts:{maren:2}}),
   FIN('The court is adjourned.')]);
-
 /* ---------- LEVELS 11-16: THE BRASS TYRANT ---------- */
 Q('bt1','brasstyrant',11,'The tribute wagons',
   'Vharaxis takes one wagon in three, and sends a very polite letter each time explaining why this is in your interest.',
   'The wagons come home full. The wagoners decide Hollowmere is safer than the road.',1200,
   {settlers:[['builder','a wagoner who stayed'],[null,'a wagoner who stayed']],prosperity:1},[
   T('The letter is eleven pages long. The last line reads: “Resistance, while charming, will be itemized.”'),
-  F('The tribute escort.',['veteran','veteran','guarddrake'],'tribute_road'),
-  F('The toll-captain at the bridge has brass scales under her collar.',['halfdragon','guarddrake'],'toll_bridge')]);
+  CH('The tribute escort meets the wagons at the crossroads every week.',[['Hide in a wagon','hide'],['Meet them on the road','road']]),
+  C('stealth',16,'You bury yourself under the turnips.',{text:'They never check. You come out swinging.',set:'ambush',goto:'escort'},{text:'A drake sniffs the turnips, and growls.',goto:'escort'},{id:'hide'}),
+  T('You stand in the road and wait.',{id:'road'}),
+  F('The tribute escort.',['veteran','guarddrake'],'tribute_road',{id:'escort'}),
+  C('intimidation',16,'One of the escort is still alive.',{text:'He tells you the toll-captain waits at the bridge, and that she breathes fire.',set:'weak'},{text:'He spits at you.'}),
+  F('The toll-captain at the bridge has brass scales under her collar.',['halfdragon'],'toll_bridge',{weak:'weak'}),
+  SV('dex',16,'The toll-captain cut the bridge ropes as she fell.',{text:'You make it to the far side.'},{text:'You hang from the planks.',damage:'4d6',dtype:'bludgeoning'}),
+  F('Her drakes come back from hunting.',['guarddrake','guarddrake','guarddrake'],'toll_bridge'),
+  C('investigation',16,'The toll house.',{text:'Three weeks of tribute, still in sacks.',gold:350},{text:'Already sent on.'})]);
+
 Q('bt2','brasstyrant',12,'Wings over the barley',
   'The itemizing has begun. Line one: your fields.',
   'The fires are out. Dorrin starts lining the granary roof with slate.',1500,{res:{stone:50,food:30},prosperity:1},[
   F('A wyvern is burning nothing, but eating a great deal.',['wyvern'],'barley_fields'),
-  F('The mill is on fire, and the fire is walking around.',['salamander','guarddrake'],'scorched_mill')]);
+  CHAL('The barley is on fire. Save what you can.',
+    [['survival',16,'Cut a firebreak','It holds.','The wind jumps it.','4d6','fire'],['athletics',16,'Haul water','A row saved.','Too slow.'],['persuasion',16,'Rally the village','Everyone grabs a bucket.','They panic.'],['nature',16,'Read the wind','You know where it’s going.','You guess wrong.']],
+    {text:'Most of the harvest is saved.',res:null},{text:'Half the barley is ash.',set:'alarm'}),
+  F('The mill is on fire, and the fire is walking around.',['salamander'],'scorched_mill'),
+  F('Another salamander crawls out of the millrace.',['salamander'],'scorched_mill',{if:'alarm'}),
+  C('investigation',16,'The salamanders were carrying something.',{text:'A brass message-tube: the dragon’s itemized list of what to burn next.',gold:200,set:'list'},{text:'Melted.'}),
+  F('The wyvern’s mate comes looking for it.',['wyvern'],'barley_fields')]);
+
 Q('bt3','brasstyrant',13,'The glass desert',
   'The dragon lairs three days south, where his breath has turned the dunes to glass.',
   'You can see the lair: a mesa hollowed like a honeycomb, humming with voices.',1900,{prosperity:1},[
-  F('The glass flats have sentries.',['fireelemental','guarddrake','guarddrake'],'glass_flats'),
-  F('One of the Tyrant’s children comes to see what’s walking on his father’s desert.',['youngbrass','guarddrake'],'singing_dunes')]);
+  CHAL('Three days across fused glass under a brass sun.',
+    [['survival',17,'Navigate by the stars','On course.','Lost a day.'],['nature',17,'Find shade and water','You find a seep.','Dry.','4d6','fire'],['athletics',17,'Push on','Miles covered.','You collapse.','3d6','fire'],['perception',17,'Spot the sentries first','You go round.','They see you.']],
+    {text:'You reach the flats unseen and rested.',set:'ambush',heal:'4d8'},{text:'You reach the flats sunburned and seen.',set:'alarm'}),
+  F('The glass flats have sentries.',['guarddrake','guarddrake'],'glass_flats',{add:ADD(['guarddrake'],'A third drake lopes over the dune.')}),
+  SV('con',17,'The dunes sing in the heat, a sound that gets inside your skull.',{text:'You hum over it.'},{text:'Your ears bleed.',damage:'5d8',dtype:'thunder'}),
+  F('One of the Tyrant’s children comes to see what’s walking on his father’s desert.',['youngbrass'],'singing_dunes'),
+  F('A salamander basks on the mesa path, and doesn’t want to move.',['salamander'],'singing_dunes'),
+  CH('The young dragon lies wounded on the glass.',[['Let him go','free'],['Question him','ask']]),
+  C('persuasion',17,'He’s young, and frightened, and very talkative.',{text:'He tells you how to get into the lair: the court entrance, where the poets go.',set:'court',goto:'end'},{text:'He tells you to go away, at length.',goto:'end'},{id:'ask'}),
+  T('He flies off south, crying.',{id:'free'}),
+  T('The mesa is a day away.',{id:'end'})]);
+
 Q('bt4','brasstyrant',14,'The hundred voices',
   'Vharaxis keeps a court of flatterers, debaters and poets. You will need to get past them without being talked to death.',
   'The court is in uproar. Somebody has finally contradicted the dragon’s poet laureate.',2300,{prosperity:1},[
-  F('The sergeants-at-arms and their drakes.',['veteran','veteran','guarddrake','guarddrake'],'court_of_voices'),
-  C('persuasion',17,'A riddle-duel, to first blood or first blunder.',{text:'Your last answer leaves the court silent.',set:'ambush'},{text:'They laugh you out, with fire.',damage:'6d10',dtype:'fire'}),
-  F('The roost above the court.',['wyvern','guarddrake','guarddrake'],'wyvern_roost')]);
+  F('The sergeants-at-arms and their drakes.',['veteran','guarddrake'],'court_of_voices'),
+  CHAL('A riddle-duel, to first blood or first blunder.',
+    [['history',17,'Cite a precedent','The court murmurs.','Wrong precedent.'],['persuasion',17,'Turn their words','Applause.','Silence.'],['insight',17,'Read the poet laureate','You see the trap.','You walk into it.','6d6','fire'],['performance',17,'Answer in verse','They gasp.','They wince.']],
+    {text:'Your last answer leaves the court silent. The way to the roost is open.',set:'ambush'},{text:'They laugh you out, with fire.',damage:'6d10',dtype:'fire'}),
+  F('The court mage objects to your conduct.',['mage'],'court_of_voices'),
+  F('The roost above the court.',['wyvern','guarddrake'],'wyvern_roost'),
+  C('perception',17,'The poets’ gallery.',{text:'A poet slips you a note: “The hoard approach is guarded by heat. Bring cold.”',set:'cold',potion:1},{text:'Nothing but bad verse.'})]);
+
 Q('bt5','brasstyrant',15,'The knife in the hoard',
   'The dragon has hired someone to solve the problem of you, quietly.',
   'The assassin’s contract was in her pocket. Vharaxis paid in advance, and haggled.',2800,{prosperity:2},[
-  F('The hoard approach is kept hot.',['salamander','fireelemental'],'hoard_approach'),
-  F('She has been waiting in the coin galleries for two days.',['assassin'],'coin_galleries')]);
+  T('The hoard approach is a tunnel paved with coins, and it is very hot.'),
+  F('The hoard approach is kept hot.',['fireelemental'],'hoard_approach'),
+  CHAL('Somewhere in the coin galleries, someone is waiting for you. Find her first.',
+    [['perception',18,'Listen to the coins','Something shifted.','Silence.'],['investigation',18,'Read the footprints in the gold','Fresh tracks.','Old tracks.'],['stealth',18,'Move without a sound','Unheard.','Clink.'],['insight',18,'Think like an assassin','Where would you wait?','Not there.']],
+    {text:'You find her before she finds you.',set:'ambush'},{text:'She finds you first.',damage:'6d6',dtype:'poison'}),
+  F('Her lookouts, who expected to be paid.',['halfdragon','guarddrake'],'coin_galleries'),
+  F('She has been waiting in the coin galleries for two days.',['assassin'],'coin_galleries'),
+    SV('con',18,'Her blade was poisoned, and so was her last breath.',{text:'You fight it off.'},{text:'You sweat it out for an hour.',damage:'6d8',dtype:'poison'}),
+  C('investigation',18,'Her pockets.',{text:'The contract, a purse, and a ring with the dragon’s seal: it opens the lair’s back door.',gold:400,set:'back'},{text:'Only the contract.'})]);
+
 Q('bt6','brasstyrant',16,'Vharaxis the Many-Worded',
   'Six hundred years old, vain, lonely and convinced he is the best thing that ever happened to this valley.',
   '',3500,{prosperity:4,note:'Hollowmere is a town.'},[
-  F('The lair mouth.',['youngbrass','fireelemental'],'lair_mouth'),
+  CH('The lair has a front door, and you may have a ring for the back.',[['The front door','front'],['The back door','back','back']]),
+  F('The lair mouth.',['youngbrass'],'lair_mouth',{id:'front'}),
+  F('The hatchery.',['youngbrass'],'hatchery'),
+  T('The ring opens a door in the rock behind the hoard.',{id:'back',set:'ambush',if:'back'}),
   T('Vharaxis is sprawled across more gold than exists in most kingdoms. “Ah,” he says warmly. “The paperwork. Do sit. I have prepared some remarks.”'),
   CH('He has been talking for an hour. He is, infuriatingly, quite good.',[['Out-argue him','argue'],['Draw steel','fight']]),
   {t:'check',id:'argue',skill:'persuasion',dc:20,text:'You wait for him to draw breath, and begin.',pass:{text:'You finish. The dragon opens his mouth, and shuts it, and opens it again. “…I concede the point,” says Vharaxis the Many-Worded, for the first time in his life.',goto:'talked'},fail:{text:'“Mm. No,” says Vharaxis, and inhales.',damage:'6d6',dtype:'fire',goto:'fight'}},
-  Object.assign(F('Six hundred years of brass and opinion comes down off the hoard.',['vharaxis'],'hoard_hall'),{id:'fight'}),
+  F('Six hundred years of brass and opinion comes down off the hoard.',['vharaxis'],'hoard_hall',{id:'fight'}),
   CH('The dragon lies across his scattered gold, wings broken, still trying to get the last word.',[['Finish it','slay'],['Bind him by his word to guard the valley','pact']]),
   END('slay','He gets the last word after all. It is “Unfair.”',{flag:'dragonSlain',gold:5000}),
   END('pact','“I accept,” he says, with enormous dignity, “under protest, which I shall detail.”',{flag:'dragonPact',defense:2,prosperity:2}),
   END('talked','He leaves that night, flying south. A letter arrives a week later. It is forty pages.',{flag:'dragonTalked',prosperity:3,gold:2000}),
   FIN('The sky over the valley is empty, and yours.')]);
-
 /* ---------- LEVELS 17-20: THE ASHEN CROWN ---------- */
 Q('ac1','ashencrown',17,'The wound in the wheatfield',
   'The ash circle is a mile wide now. Things walk out of it at night.',
   'You have seen the Wound: a hole in the air, and a throne room on the other side.',4500,{prosperity:2},[
   T('In the middle of the grey circle the air is torn like cloth. Heat pours out, and a sound like a crowd cheering.'),
-  F('Vrocks circle the ash.',['vrock','vrock'],'ash_wheat'),
-  F('The Wound’s doorkeeper.',['glabrezu'],'the_wound')]);
+  CHAL('The ash is spreading toward the outlying farms. Evacuate them before nightfall.',
+    [['persuasion',19,'Convince the stubborn','They pack.','They refuse.'],['athletics',19,'Carry the sick','Carried.','Too heavy.'],['animal',19,'Drive the herds','They move.','They scatter.'],['survival',19,'Find the safe road','This way.','Ash on that road too.','5d6','fire']],
+    {text:'Every farm is empty when the dark comes.'},{text:'Not everyone gets out.',set:'alarm'}),
+  F('A vrock circles the ash.',['vrock'],'ash_wheat',{add:ADD(['hellhound'],'A hell hound bounds out of the burning farm.')}),
+  SV('con',19,'The ash in the air is poison.',{text:'You wrap your face and push on.'},{text:'You cough black for an hour.',damage:'8d6',dtype:'poison'}),
+  C('arcana',19,'The edge of the Wound can be studied.',{text:'Its doorkeeper is bound to it: wound the doorkeeper and the Wound flinches.',set:'weak'},{text:'It hurts to look at.'}),
+  F('Hell hounds nose out of the Wound.',['hellhound','hellhound','hellhound'],'the_wound'),
+  F('The Wound’s doorkeeper.',['glabrezu'],'the_wound',{weak:'weak'})]);
+
 Q('ac2','ashencrown',18,'The sixfold road',
   'To close the Wound you must go through it.',
   'The road behind you is clear. Hollowmere’s militia holds the near end of it, terrified and steady.',5500,{prosperity:2,hearts:{maren:1,dorrin:1}},[
+  T('Maren and Dorrin lead the militia to the edge of the Wound. “We hold here,” says Dorrin. “You come back.”'),
   F('The bone causeway.',['glabrezu'],'bone_causeway'),
-  F('The pit of hands.',['hezrou','vrock'],'pit_of_hands')]);
+  CHAL('The causeway crosses six burning roads. Choose the path through.',
+    [['insight',19,'Follow the screams away','The quiet road is real.','The quiet road is a trap.','6d6','fire'],['religion',19,'Pray at the shrine of ash','A way opens.','Nothing answers.'],['survival',19,'Track the demons’ own route','You follow them.','You lose them.'],['perception',19,'Watch the heat shimmer','Solid ground.','Not solid.']],
+    {text:'You come out above the pit, unseen.',set:'ambush'},{text:'You come out in the pit itself.',set:'alarm'}),
+  F('The pit of hands.',['vrock'],'pit_of_hands',{add:ADD(['hellhound'],'The pit calls more of them.')}),
+  SV('str',19,'The walls of the pit reach for you.',{text:'You tear free.'},{text:'They drag you down before you break their grip.',damage:'6d10',dtype:'bludgeoning'}),
+  F('A glabrezu waits at the top of the pit.',['glabrezu'],'pit_of_hands'),
+  C('medicine',19,'A captive farmer, half-burned, at the top of the pit.',{text:'You keep him alive, and he tells you the general’s name: the Butcher.',heal:'6d8',set:'name'},{text:'You carry him back to the militia. He doesn’t wake.'})]);
+
 Q('ac3','ashencrown',19,'The butcher of legions',
   'The Crown’s armies answer to a bloated general who eats the soldiers who fail him.',
   'Without him, the legions are a mob. The mob is still between you and the throne.',7000,{prosperity:2},[
-  F('The ember barracks.',['hezrou','vrock'],'ember_barracks'),
-  F('He wipes his tusks and gets up from the table.',['nalfeshnee'],'hall_of_blades')]);
+  CH('The ember barracks hold a legion of demons.',[['Set the barracks on fire','burn'],['Slip through in the confusion of a shift change','slip']]),
+  C('survival',20,'Even demons can burn, if the fire is hot enough.',{text:'The barracks go up. The legion is busy.',set:'ambush',goto:'hall'},{text:'They put it out, and they know who lit it.',set:'alarm',goto:'barracks'},{id:'burn'}),
+  C('stealth',20,'Demons change their watch at the bell.',{text:'You walk through with the shift.',goto:'hall'},{text:'A vrock turns its head.',goto:'barracks'},{id:'slip'}),
+  F('The ember barracks.',['vrock'],'ember_barracks',{id:'barracks',add:ADD(['hellhound'],'Reinforcements pour out of the barracks.')}),
+  T('The general’s hall is hung with ten thousand swords.',{id:'hall'}),
+  F('His honor guard.',['glabrezu'],'hall_of_blades'),
+  C('insight',20,'He is eating at the long table and doesn’t look up.',{text:'He is slow to rise, and slow to turn. If you strike first, strike hard.',set:'weak'},{text:'He looks enormous, and calm.'}),
+  F('He wipes his tusks and gets up from the table.',['nalfeshnee'],'hall_of_blades',{weak:'weak'}),
+  C('investigation',20,'The general’s war chest.',{text:'Infernal gold, and a key shaped like a crown.',gold:2000,loot:true},{text:'It melts when you open it.'})]);
+
 Q('ac4','ashencrown',20,'The Ashen Crown',
   'Azkarath, the Ashen King, has forged a crown from the ashes of every kingdom he has burned. Hollowmere is meant to be the jewel.',
   '',10000,{prosperity:6,note:'Hollowmere is the seat of the valley.'},[
-  F('The crown gate.',['glabrezu','vrock'],'crown_gate'),
+  F('The crown gate.',['glabrezu'],'crown_gate'),
+  CHAL('The throne room is beyond a field of burning crowns. Every step tempts you to pick one up.',
+    [['religion',20,'Pray','The temptation fades.','It whispers louder.'],['insight',20,'See the crowns for what they are','Ash.','Gold.','8d6','psychic'],['athletics',20,'Push through the heat','Onward.','The heat drives you back.','6d6','fire'],['intimidation',20,'Shout down the whispers','They fall silent.','They laugh.']],
+    {text:'You walk into the throne room clear-headed.',set:'weak'},{text:'You stagger into the throne room with crowns in your eyes.'}),
+  F('The ash court.',['hezrou'],'ash_court'),
   T('It sits on a throne of cinders, turning the crown in its claws. “Small,” it says, looking at you, and through you at the valley. “But it will do.”'),
-  F('The Ashen King rises, and the hall catches fire.',['balor'],'throne_of_cinders'),
+  F('The Ashen King rises, and the hall catches fire.',['balor'],'throne_of_cinders',{weak:'weak'}),
   CH('The Ashen Crown lies in the embers, warm, the exact size of your head.',[['Shatter it','shatter'],['Throw it back into the Wound','cast'],['Put it on','wear']]),
   END('shatter','Nine pieces. You carry them out in your helmet.',{flag:'crownShattered',prosperity:3}),
   END('cast','The Wound swallows the crown and heals over it, seamless.',{flag:'crownCast',prosperity:4}),
@@ -1251,24 +1566,46 @@ Q('tc1','titanscradle',17,'The mountain breathes',
   'The peaks rise and fall, very slowly, twice an hour. The hot springs have started to boil.',
   'The vent is sealed for now. The dwarves are reading very old books very quickly.',4500,{prosperity:2,hearts:{dorrin:1}},[
   T('Dorrin has his ear against the rock. “That,” he says, “is a heartbeat.”'),
-  F('A fire giant pilgrim has come to witness the waking.',['firegiant'],'cracked_pass'),
+  CHAL('A rockslide has buried the road to the springs, with a mule train under it.',
+    [['athletics',19,'Heave the boulders','One moved.','Another slides.','5d6','bludgeoning'],['investigation',19,'Find the keystone','There.','Not that one.'],['survival',19,'Read the slope','Safe footing.','It moves.','4d6','bludgeoning'],['animal',19,'Calm the mules','They stop kicking.','They kick you.']],
+    {text:'The mule-drivers are free and grateful. One has a dwarf-map of the vents.',set:'map'},{text:'You dig them out, slowly.'}),
+  F('A fire spirit has come to witness the waking.',['fireelemental'],'cracked_pass'),
+  SV('con',19,'The pass is full of hot gas.',{text:'You hold your breath across it.'},{text:'You breathe.',damage:'8d6',dtype:'poison'},{if:'!map'}),
+  F('A salamander swims up through the boiling springs.',['salamander'],'burning_vent'),
   F('The vent has a guardian of smoke and brass.',['efreeti'],'burning_vent')]);
+
 Q('tc2','titanscradle',18,'The warden-stones',
   'Whoever put the Titan to sleep left guards. They no longer remember what they are guarding, or from whom.',
   'Past the wardens the tunnels are warm, smooth and curved, like the inside of a shell.',5500,{res:{stone:100},prosperity:2},[
-  F('The warden gate.',['earthelemental','xorn'],'warden_gate'),
-  F('Where the Titan’s heat meets the glacier, things thrive.',['remorhaz'],'ice_and_ember')]);
+  C('history',19,'The dwarves have found the wardens’ command words.',{text:'You learn them. They might not obey, but they will hesitate.',set:'weak'},{text:'The words are in a dead dialect.'}),
+  F('The warden gate.',['earthelemental','xorn'],'warden_gate',{weak:'weak'}),
+  CHAL('The wardens’ maze shifts as you walk it.',
+    [['investigation',19,'Map it as it moves','You see the pattern.','It changes again.'],['arcana',19,'Read the warding','This way.','Wrong way.','6d6','force'],['perception',19,'Watch for the joins','A seam.','Smooth stone.'],['athletics',19,'Force a gap','Through.','Crushed.','5d8','bludgeoning']],
+    {text:'You come out where the glacier meets the magma.',set:'ambush'},{text:'You come out bruised and late.'}),
+  F('A second warden steps out of the wall.',['earthelemental','earthelemental'],'warden_gate'),
+  F('Where the Titan’s heat meets the glacier, things thrive.',['remorhaz'],'ice_and_ember'),
+  C('nature',19,'The remorhaz’s nest.',{text:'Its eggs are worth a fortune to the right alchemist.',gold:1500},{text:'You leave them alone.'})]);
+
 Q('tc3','titanscradle',19,'The Cradle’s keeper',
   'One last guardian, carved for this and nothing else, stands at the door of the Cradle.',
   'The door is open. Beyond it, something the size of a cathedral turns over in its sleep.',7000,{prosperity:2},[
   F('The cradle stair.',['firegiant'],'cradle_stair'),
-  F('The keeper has not moved in ten thousand years. It moves now.',['stonegolem'],'keepers_vault')]);
+  SV('dex',20,'The stair heaves as the Titan breathes.',{text:'You ride it.'},{text:'You fall a flight.',damage:'8d6',dtype:'bludgeoning'}),
+  F('Fire elementals swim in the cracks.',['fireelemental','fireelemental'],'cradle_stair'),
+  C('religion',20,'A dwarf shrine, half buried, at the foot of the stair.',{text:'You light its lamp. The keeper’s eyes follow the light, not you.',set:'weak',heal:'6d8'},{text:'The shrine is cold.'}),
+  F('The keeper has not moved in ten thousand years. It moves now.',['stonegolem'],'keepers_vault',{weak:'weak'}),
+  F('A second keeper wakes behind the first.',['stonegolem'],'keepers_vault')]);
+
 Q('tc4','titanscradle',20,'The waking Titan',
   'Ur-Khazul was old when the gods were young. It is waking up cold, confused and directly underneath your town.',
   '',10000,{prosperity:6,note:'Hollowmere is the seat of the valley.'},[
-  F('Storm-spirits gather at the rim.',['djinni'],'storm_rim'),
+  F('Storm-spirits gather at the rim.',['airelemental','airelemental'],'storm_rim'),
+  F('Its dreams walk the magma shelf.',['fireelemental','salamander'],'magma_shelf'),
+  CHAL('Ilsa says the Titan can be calmed before you fight it, if you can reach its ear and keep singing.',
+    [['performance',20,'Sing the cradle-song','It listens.','It roars.','6d10','thunder'],['athletics',20,'Climb its jaw','Higher.','It shakes you off.','6d6','bludgeoning'],['animal',20,'Soothe it like a beast','It calms.','It snaps.'],['religion',20,'Pray to the old gods','Something answers.','Nothing.']],
+    {text:'The Titan is still waking, but slowly now, and without fury.',set:'weak'},{text:'The Titan wakes in a rage.'}),
   T('An eye opens in the cavern wall. It is larger than the Flagon. It finds you.'),
-  F('Ur-Khazul wakes.',['titan'],'titans_cradle'),
+  F('Ur-Khazul wakes.',['titan'],'titans_cradle',{weak:'weak'}),
   CH('The Titan sags against the cavern wall, vast and bewildered, more wounded by the cold than by you.',[['Sing it back to sleep','sleep'],['Bind it to hold up the mountains','bind'],['End it','slay']]),
   END('sleep','Ilsa’s cradle-song, the only one you know. The great eye closes.',{flag:'titanSleeps',prosperity:4}),
   END('bind','You speak the words the dwarves found. The Titan bows its head, and the mountains settle on its shoulders.',{flag:'titanBound',defense:3,res:{stone:200}}),
@@ -1280,24 +1617,45 @@ Q('uf1','unforgiven',17,'The seventh bell',
   'Hollowmere’s founders swore to keep a light burning for a guardian angel. They let it go out. The bell is the summons.',
   'You have rung the bell back. Six mornings remain.',4500,{prosperity:2,hearts:{maren:2}},[
   T('The bell tower burned down three hundred years ago. You climb it anyway. It is there when you need it to be.'),
-  F('The founders’ shades do not want the oath remembered.',['wraith','wraith','ghost'],'bell_tower'),
-  F('The oath-shrine’s warden.',['stonegolem'],'oath_shrine')]);
+  F('The founders’ shades do not want the oath remembered.',['wraith','ghost'],'bell_tower'),
+  CHAL('The founders’ oath is carved in the tower, but time has worn it. Read it before the bell rings again.',
+    [['history',19,'Read the old script','A line.','Worn away.'],['religion',19,'Recall the rite','A verse.','Wrong rite.'],['investigation',19,'Take a rubbing','Clearer.','Smudged.'],['insight',19,'Guess the founders’ meaning','Yes.','No.']],
+    {text:'“A lamp for the watcher, every night, forever.” That’s all it ever asked.',set:'oath'},{text:'You read enough to know it was a promise, and they broke it.'}),
+  F('More shades rise from the founders’ graves.',['wraith','ghost'],'oath_shrine'),
+  F('The oath-shrine’s warden.',['stonegolem'],'oath_shrine'),
+  C('religion',19,'The empty lamp-niche in the shrine.',{text:'You light a candle in it. The bell tower is quiet for one night.',heal:'6d8'},{text:'The candle won’t stay lit.'})]);
+
 Q('uf2','unforgiven',18,'The inquisitor',
   'Judgment sends an inquisitor first, to weigh the evidence. The evidence is not good.',
   'The inquisitor’s scales are broken. The trial will go ahead without them.',5500,{prosperity:2},[
-  F('The hall of scales.',['guardiannaga'],'hall_of_scales'),
-  F('The inquisitor.',['deva'],'confessional')]);
+  CHAL('The inquisitor questions the whole town, one at a time. Speak for them.',
+    [['persuasion',19,'Plead for the children','The scales tilt.','They don’t.'],['insight',19,'Spot the questions behind the questions','You answer the real one.','You answer the wrong one.'],['history',19,'Cite the town’s good deeds','Weight on your side.','Weightless.'],['deception',19,'Shade the truth','It works.','The scales see through it.','6d8','radiant']],
+    {text:'The inquisitor finds the present town innocent of the founders’ crime.',set:'weak'},{text:'The inquisitor finds the whole valley guilty.'}),
+  F('The hall of scales.',['wraith','ghost'],'hall_of_scales'),
+  SV('wis',19,'The scales weigh you.',{text:'You are found wanting in nothing that matters.'},{text:'Every failure you ever had sits on your chest.',damage:'8d8',dtype:'psychic'}),
+  F('The inquisitor’s witnesses.',['wraith','wraith'],'confessional'),
+  F('The inquisitor.',['deva'],'confessional',{weak:'weak'})]);
+
 Q('uf3','unforgiven',19,'The herald’s road',
   'The herald walks ahead of its mistress, and where it walks, lamps go out.',
   'The herald is fallen. Behind it, on the road, comes a light like a second dawn.',7000,{prosperity:2},[
-  F('The pilgrim road.',['wraith','wraith','ghost'],'pilgrim_road'),
-  F('The herald stands on the bridge with a mace of black fire, a shade at its shoulder.',['deva','ghost'],'herald_bridge')]);
+  CHAL('Every lamp in Hollowmere goes out as the herald approaches. Keep them lit.',
+    [['survival',20,'Shelter the flames','Lit.','Out.'],['arcana',20,'Ward the lamps','They hold.','They gutter.'],['persuasion',20,'Rally the town to watch them','Every window glows.','Shutters close.'],['athletics',20,'Run from lamp to lamp','Relit.','Too far.']],
+    {text:'Hollowmere is the only light in the valley. The herald slows.',set:'weak'},{text:'The town goes dark.'}),
+  F('The pilgrim road.',['wraith','wraith'],'pilgrim_road'),
+  F('The road’s keeper.',['guardiannaga'],'pilgrim_road'),
+  F('The herald stands on the bridge with a mace of black fire, a shade at its shoulder.',['deva','ghost'],'herald_bridge',{weak:'weak'}),
+  C('religion',20,'The herald’s fallen mace still burns.',{text:'You quench it in the river, and it becomes something holy again.',loot:true},{text:'It burns your hand.'})]);
+
 Q('uf4','unforgiven',20,'The Unforgiven',
   'Sariel guarded this valley for a thousand years. Then its people forgot her, and she has had three centuries to think about that.',
   '',10000,{prosperity:6,note:'Hollowmere is the seat of the valley.'},[
-  F('The broken choir.',['deva','wraith'],'broken_choir'),
+  F('The broken choir.',['wraith','wraith'],'broken_choir'),
+  F('The stair of ash.',['deva'],'stair_of_ash'),
   T('She is terrible and beautiful and so tired. “I kept faith,” says Sariel. “One lamp. That was all I asked.”'),
-  F('The Unforgiven spreads six burned wings.',['sariel'],'empty_throne'),
+  CH('You could try to reach her before you fight.',[['Speak to her','speak'],['Raise your weapon','fight']]),
+  {t:'check',id:'speak',skill:'persuasion',dc:20,text:'You tell her what the town is now.',pass:{text:'She lowers her sword a little. Not all the way. But she hears you.',set:'weak',goto:'fight'},fail:{text:'“Words,” she says. “Your founders had words.”',goto:'fight'}},
+  F('The Unforgiven spreads six burned wings.',['sariel'],'empty_throne',{id:'fight',weak:'weak'}),
   CH('Sariel kneels on the steps of the empty throne, sword fallen, waiting for the blow.',[['Forgive her, and ask to be forgiven','forgive'],['Light the lamp, three hundred years late','atone'],['Strike','defy']]),
   END('forgive','She looks at you for a long time. Then the light goes gentle, and she is gone.',{flag:'forgiven',prosperity:4}),
   END('atone','You light it with your own hands. Sariel rises, and takes up her old post over the valley.',{flag:'atoned',defense:3,hearts:{maren:2}}),
@@ -1308,6 +1666,16 @@ Q('uf4','unforgiven',20,'The Unforgiven',
 
 /* ==== BATTLE MAPS: key -> [width, height, shape, description]. Images go in maps/<key>.jpg ==== */
 const MAPS={
+  stair_of_ash:[8,18,'tunnel','A stair drifted with ash.'],
+  magma_shelf:[12,16,'cave','A shelf of rock above a lake of magma.'],
+  ash_court:[14,14,'hall','A court ankle-deep in ash.'],
+  hatchery:[14,14,'cave','A warm cavern of eggs and sand.'],
+  jury_box:[12,12,'hall','The jury’s gallery.'],
+  thane_antechamber:[14,14,'hall','The antechamber to the throne. Pillars of cloud-marble.'],
+  flagship_deck:[8,18,'tunnel','The flagship’s main deck. Masts, guns, rigging.'],
+  forge_floor:[14,12,'hall','The forge floor. Anvils, quench troughs, slag heaps.'],
+  hillfort_hall:[10,14,'hall','The fort’s great hall, with a kennel at one end.'],
+  toll_house:[10,12,'ruins','A fortified toll house, half roofed, with a stable.'],
   flagon_cellar:[8,8,'hall','The cellar of the Rusty Flagon. Rotten casks, a dirt floor, a goblin tunnel in one wall.'],
   well_yard:[10,10,'ruins','The old well-house and its yard, roofless, full of bramble.'],
   timber_edge:[12,12,'forest','The edge of the Wolfwood. Ferns, old stumps, goblin snares.'],
@@ -1478,7 +1846,9 @@ function enterStage(){
   const st=curStage();if(!st){finishRun(true);return}
   if(st.set==='ambush')S.run.ambush=true;
   if(st.fx){S.run.fxDone=S.run.fxDone||{};if(!S.run.fxDone[S.run.stage]){S.run.fxDone[S.run.stage]=true;applyFx(st.fx,null)}}
-  if(st.t==='fight')startCombat(st.foes);
+  if(st.t==='fight'){let foes=st.foes.slice();for(const a of [].concat(st.add||[]))if(condOK(a.if))foes=foes.concat(a.foes);startCombat(foes);const c=S.run.combat;
+    for(const a of [].concat(st.add||[]))if(condOK(a.if)&&a.text)clog(a.text,'bad');
+    if(st.weak&&condOK(st.weak)&&c){c.foes.forEach(f=>f.exposed=true);clog('You know its weakness: your first attack against each enemy here has advantage.','good')}}
 }
 function finishRun(success,reason){
   const r=S.run,q=qdef(),h=S.hero;r.combat=null;r.pending=null;r.resting=false;
@@ -1955,10 +2325,11 @@ function startRun(qid){
 }
 const qdef=()=>S.run.q||QUESTS[S.run.qid];
 const curStage=()=>qdef().stages[S.run.stage];
+function condOK(x){if(!x)return true;if(x[0]==='!')return !condOK(x.slice(1));if(COND[x])return COND[x]();const m=(S.run&&S.run.marks)||{};if(x.startsWith('clock')){return ((S.run&&S.run.clock)||0)>=+x.slice(5)}return !!m[x]||!!(S.camp&&S.camp.flags[x])}
 function nextStage(gotoId){
   const q=qdef();
   S.run.stage=gotoId?q.stages.findIndex(s=>s.id===gotoId):S.run.stage+1;
-  while(S.run.stage>=0&&S.run.stage<q.stages.length&&q.stages[S.run.stage].if&&!COND[q.stages[S.run.stage].if]())S.run.stage++;
+  while(S.run.stage>=0&&S.run.stage<q.stages.length&&q.stages[S.run.stage].if&&!condOK(q.stages[S.run.stage].if))S.run.stage++;
   if(S.run.stage<0||S.run.stage>=q.stages.length)finishRun(true);else enterStage();
 }
 /* ---- Act 2 ---- */
@@ -3708,12 +4079,17 @@ function resolveCheck(spec,pass,fail){
 }
 function applyOutcome(){
   const p=S.run.pending,o=p.passed?p.pass:p.fail,h=S.hero;let extra='';
-  if(o.gold)S.res.gold+=o.gold;
-  if(o.set==='ambush')S.run.ambush=true;else if(o.set==='thin')S.run.thin=true;else if(o.set)S.flags[o.set]=true;
+  if(o.gold){S.res.gold+=o.gold;}
+  S.run.marks=S.run.marks||{};
+  for(const m0 of [].concat(o.set||[])){if(m0==='ambush')S.run.ambush=true;else if(m0==='thin')S.run.thin=true;else S.run.marks[m0]=true}
+  if(o.clock){S.run.clock=(S.run.clock||0)+o.clock;extra+=' Time is slipping away.'}
+  if(o.heal){const hh=Math.min(h.hpMax-h.hp,roll(String(o.heal)).total);h.hp+=hh;extra+=` You recover ${hh} HP.`}
+  if(o.potion){S.inv.potion=(S.inv.potion||0)+o.potion;extra+=` You find ${o.potion>1?o.potion+' healing potions':'a healing potion'}.`}
+  if(o.loot){const lid=rollLoot(h.level,1);if(lid){giveItem(lid);extra+=` You find ${MAGIC[lid].name}!`}}
   if(o.damage){let n=roll(o.damage).total;if(o.dtype==='poison'&&h.species==='dwarf'){n=Math.floor(n/2);extra+=' Your dwarven resilience halves it.'}
     h.hp=Math.max(1,h.hp-n);extra=` You take ${n} ${o.dtype||''} damage.`+extra}
   if(o.cond){h.conds[o.cond]=true;extra+=` You are ${o.cond}: disadvantage on attack rolls and ability checks until the quest ends.`}
-  p.final={text:o.text+extra,goto:o.goto||null};
+  p.final={text:o.text+extra,goto:o.goto||null};if(o.chal)p.chalStep=true;
 }
 function rerollCheck(kind){
   const p=S.run.pending,h=S.hero;if(!p||p.passed||p.final)return;
@@ -3986,6 +4362,7 @@ function attackMods(t,kind,dist,normal,kind2spell){
   if(!heroSeesFoe(t)){dis=true;why.push('you can’t see it')}
   if(!foeSeesHero(t)&&!c.hidden){adv=true;why.push('it can’t see you')}
   if(c.duplicity){adv=true;why.push('your double')}
+  if(t&&t.exposed){t.exposed=false;adv=true;why.push('known weakness')}
   if(t&&t.sundered&&kind!=='spell'){t.sundered=false;c.sunderBonus=5}
   if(c.allyHelp!=null&&c.foes[c.allyHelp]===t){adv=true;why.push('Help');c.allyHelp=null}
   if(c.clairTarget!=null&&c.foes[c.clairTarget]===t){adv=true;why.push('Clairvoyant Combatant')}
@@ -5932,7 +6309,8 @@ function renderRun(){
       else if(st.t==='check'){const ut=S.run.prep?'':utilityFor(st.skill).map(id=>{const sp2=SPELLS[id],free=sp2.lvl===0||(sp2.ritual&&(RITUALISTS.includes(h.cls)||hasInv('pacttome',h)));return btn('utilcast',`${sp2.name}${id==='guidance'?': +1d4':': advantage'}${free?'':' (spell slot)'}`,`data-k="${id}" ${disab(!free&&!slotFor(sp2.lvl))}`,'btn ghost')}).join('');
         body=`<p class="prose">${st.text}</p>${S.run.prep?`<p class="meta">${S.run.prep.label}</p>`:''}<div class="actions">${btn('check',`Roll ${SKILL[st.skill]} (DC ${st.dc}, ${sgn(skillMod(st.skill))})`)}${ut}${extras}</div>`}
       else if(st.t==='save')body=`<p class="prose">${st.text}</p><div class="actions">${btn('check',`Roll a ${ABIL_NAME[st.save]} save (DC ${st.dc}, ${sgn(saveMod(st.save))})`)}${extras}</div>`;
-      else if(st.t==='choice')body=`<p class="prose">${st.text}</p><div class="actions">${st.options.map((o,i)=>o.if&&!COND[o.if]()?'':btn('choose',o.check?`${o.label}: ${SKILL[o.check.skill]} DC ${o.check.dc} (${sgn(skillMod(o.check.skill))})`:o.label,`data-i="${i}"`,i?'btn ghost':'btn')).join('')}</div>`;
+      else if(st.t==='challenge'){const ch=r.ch||{s:0,f:0};body=`<p class="prose">${st.text}</p><p class="meta">Skill challenge: ${st.need||3} successes before ${st.lives||3} failures. So far: ${ch.s} success${ch.s===1?'':'es'}, ${ch.f} failure${ch.f===1?'':'s'}. Choose how to go about it.</p><div class="actions">${st.opts.map((o,i)=>btn('chal',`${o[2]}: ${SKILL[o[0]]} DC ${o[1]} (${sgn(skillMod(o[0]))})`,`data-i="${i}" ${dis(((ch.used||{})[i]||0)>=2)}`,'btn ghost')).join('')}</div>`}
+      else if(st.t==='choice')body=`<p class="prose">${st.text}</p><div class="actions">${st.options.map((o,i)=>o.if&&!condOK(o.if)?'':btn('choose',o.check?`${o.label}: ${SKILL[o.check.skill]} DC ${o.check.dc} (${sgn(skillMod(o.check.skill))})`:o.label,`data-i="${i}"`,i?'btn ghost':'btn')).join('')}</div>`;
     }
   }
   return `<div class="adv" role="dialog" aria-modal="true" aria-label="${q.name}"><div class="adv-inner">
@@ -6262,6 +6640,7 @@ const A={
   cont(){
     const r=S.run;if(!r)return;
     if(r.combat&&r.combat.over){const o=r.combat.over;if(o==='win'){r.combat=null;nextStage(curStage().goto)}else finishRun(false,o==='fled'?'fled':o==='dead'?'dead':'defeat');return commit()}
+    if(r.pending&&r.pending.final&&r.pending.chalStep){const p=r.pending,st=curStage();r.pending=null;r.ch=r.ch||{s:0,f:0,used:{}};if(p.passed)r.ch.s++;else r.ch.f++;const done=r.ch.s>=(st.need||3)?true:r.ch.f>=(st.lives||3)?false:null;if(done!==null){r.pending={spec:p.spec,res:p.res,passed:done,pass:st.pass,fail:st.fail,final:null};applyOutcome();r.pending.final.text=(done?'Challenge won. ':'Challenge lost. ')+r.pending.final.text;r.ch=null}return commit()}
     if(r.pending&&r.pending.final){const g=r.pending.final.goto;r.pending=null;nextStage(g);return commit()}
     const st=curStage();if(st&&st.t==='text'&&!r.pending){nextStage(st.goto);commit()}
   },
@@ -6275,7 +6654,8 @@ const A={
     if(st.t==='check'){const pr=S.run.prep||{};S.run.prep=null;resolveCheck({skill:st.skill,dc:st.dc,adv:pr.adv,guide:pr.guide,plus:pr.plus,min15:pr.min15},st.pass,st.fail)}
     else if(st.t==='save')resolveCheck({save:st.save,dc:st.dc,vs:st.vs},st.pass,st.fail);
     commit()},
-  choose(ds){const st=curStage(),o=st.options[+ds.i];if(!o||S.run.pending||(o.if&&!COND[o.if]()))return;if(o.check)resolveCheck({skill:o.check.skill,dc:o.check.dc},o.check.pass,o.check.fail);else nextStage(o.goto);commit()},
+  chal(ds){const st=curStage(),o=st&&st.opts&&st.opts[+ds.i];if(!o||S.run.pending)return;const r=S.run;r.ch=r.ch||{s:0,f:0,used:{}};r.ch.used[ds.i]=(r.ch.used[ds.i]||0)+1;const pr=r.prep||{};r.prep=null;resolveCheck({skill:o[0],dc:o[1],adv:pr.adv,guide:pr.guide,plus:pr.plus},{text:o[3]||'It works.',chal:1},{text:o[4]||'It doesn’t go your way.',chal:-1,damage:o[5],dtype:o[6]});commit()},
+  choose(ds){const st=curStage(),o=st.options[+ds.i];if(!o||S.run.pending||(o.if&&!condOK(o.if)))return;if(o.check)resolveCheck({skill:o.check.skill,dc:o.check.dc},o.check.pass,o.check.fail);else nextStage(o.goto);commit()},
   reroll(ds){rerollCheck(ds.k);commit()},
   accept(){acceptCheck();commit()},
   shortrest(){shortRest();commit()},
