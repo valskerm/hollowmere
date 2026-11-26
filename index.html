@@ -117,6 +117,9 @@ select{background:var(--surface);border:1px solid var(--line);border-radius:6px;
 .say{font-style:italic;margin:6px 0 0}
 
 /* tabs */
+.rprompt{position:fixed;inset:0;z-index:40;display:grid;place-items:center;background:color-mix(in srgb,var(--ink) 40%,transparent);padding:16px}
+.rprompt>div{background:var(--surface);border:3px solid var(--tab);border-radius:16px;max-width:420px;width:100%;padding:16px 18px;box-shadow:0 12px 40px color-mix(in srgb,var(--ink) 30%,transparent)}
+.rprompt .prose{font-size:1.1rem;margin:.3rem 0 .8rem}
 nav.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--line);
   display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom,0px);z-index:5}
 nav.tabs button{flex:1;max-width:130px;background:none;border:0;padding:10px 2px 12px;font-family:var(--sans);
@@ -3463,7 +3466,7 @@ function canSee(c,from,to,dv,opts={}){
   if(opts.umbral)return false;
   return dv>=cheb(from,to);
 }
-function heroSeesFoe(f){const c=S.run.combat,h=S.hero;const md=(c.mdark||[]);const own=false&&md.some(z=>z.mine);return canSee(c,c.hero,f,heroDV(),{devil:hasInv('devilsight')&&cheb(c.hero,f)<=24,shadowSees:own&&isSub('shadow',3,h)})}
+function heroSeesFoe(f){const c=S.run.combat,h=S.hero;const md=(c.mdark||[]);const own=md.some(z=>z.mine);return canSee(c,c.hero,f,heroDV(),{devil:hasInv('devilsight')&&cheb(c.hero,f)<=24,shadowSees:own&&isSub('shadow',3,h)})}
 function foeSeesHero(f){const c=S.run.combat,h=S.hero;const L=lightAt(c,c.hero.x,c.hero.y);return canSee(c,f,c.hero,foeDV(f),{umbral:isSub('gloomstalker',3,h)&&L===0})}
 const LIGHT_NAME={'-1':'magical darkness','0':'darkness','1':'dim light','2':'bright light'};
 
@@ -4224,7 +4227,7 @@ function startCombat(keys){
   if(isSub('beastmaster',3,h)){const sp=[[1,0],[-1,0],[0,1],[1,1],[-1,1]].map(([dx,dy])=>({x:c.hero.x+dx,y:c.hero.y+dy})).find(p=>inBounds(p.x,p.y)&&!isRock(c,p.x,p.y)&&!foeAt(c,p.x,p.y));h.petHp=h.petHp==null?petHpMax(h):Math.min(h.petHp,petHpMax(h));if(sp&&h.petHp>0)c.pet={kind:'pet',name:petName(h),x:sp.x,y:sp.y,hp:h.petHp,hpMax:petHpMax(h),ac:13+am('wis')}}
   if(knowsFamiliar(h)){if(!h.familiar)h.familiar={form:hasInv('pactchain',h)?'imp':'owl',hp:null};const F=famStats(h);if(h.familiar.hp==null)h.familiar.hp=F.hpMax;const fp=freeSpotNear(c,c.hero);if(fp&&h.familiar.hp>0)c.fam={kind:'familiar',name:F.name,x:fp.x,y:fp.y,hp:h.familiar.hp,hpMax:F.hpMax,ac:F.ac,atk:F.atk}}
   if(hasInv('fiendishvigor',h))h.temp=Math.max(h.temp,12);
-  if(h.cls==='monk'&&h.pools.metab&&(h.pools.focus<h.level||h.hp<h.hpMax)){h.pools.metab=0;h.pools.focus=h.level;const hl=d(maDie())+h.level;h.hp=Math.min(h.hpMax,h.hp+hl);clog(`Uncanny Metabolism: Focus restored and ${hl} HP regained.`,'good')}
+  if(h.cls==='monk'&&h.pools.metab&&(h.pools.focus<h.level||h.hp<h.hpMax)){if(reactOn())S.run.combat.prompt={start:true,key:'metab',text:`You roll initiative. Use Uncanny Metabolism? You regain all your Focus Points (${h.pools.focus} of ${h.level} now) and 1d${maDie()} + ${h.level} HP (${h.hp} of ${h.hpMax} now). Once per long rest.`};else uncannyMetab()}
   const ip=initParts(h);if(hasGP('quickdraw'))ip.push(['Quick Draw 1d4',d(4)]);const ir=heroD20(hadv,false),im=ip.reduce((a,p)=>a+p[1],0),hi=ir.nat+im;
   clog(`Initiative: ${ir.txt}${ip.filter(p=>p[1]).map(p=>` ${sgn(p[1])} ${p[0]}`).join('')} = ${hi}${hadv?` (advantage: ${initAdv(h).join(', ')||'ambush'})`:''}.`,'info');
   c.order=[{id:'hero',init:hi,tie:99}];
@@ -4245,8 +4248,21 @@ function diffFX(snap){
   c.foes.forEach((f,i)=>{if(f.hp<snap.f[i]){FX.push({id:'f'+i,kind:'hit',n:snap.f[i]-f.hp});if(f.hp<=0)DIED.add(i)}else if(f.hp>snap.f[i])FX.push({id:'f'+i,kind:'heal',n:f.hp-snap.f[i]})});
 }
 function fxMiss(id,kind){FX.push({id,kind:kind||'miss'})}
+let REPLAY=null,ASK_I=0,RAND_Q=null,RAND_REC=null;
+{const _r=Math.random;Math.random=function(){let v;if(RAND_Q&&RAND_Q.length)v=RAND_Q.shift();else v=_r();if(RAND_REC)RAND_REC.push(v);return v}}
+const reactOn=()=>S&&S.flags&&S.flags.reactPrompt!==false;
+function ask(key,text){if(!reactOn()||!REPLAY)return true;const i=ASK_I++;if(i<REPLAY.dec.length)return REPLAY.dec[i];throw {reactPause:{key,text}}}
+function uncannyMetab(){const h=S.hero;if(!h.pools.metab)return;h.pools.metab=0;h.pools.focus=h.level;const hl=d(maDie())+h.level;h.hp=Math.min(h.hpMax,h.hp+hl);clog(`Uncanny Metabolism: Focus restored and ${hl} HP regained.`,'good')}
+function runFoeTurn(f){const c=S.run.combat;
+  if(!REPLAY||REPLAY.cid!==c.cid||REPLAY.ti!==c.ti||REPLAY.round!==c.round)REPLAY={cid:c.cid,ti:c.ti,round:c.round,snap:JSON.stringify(S),rand:[],dec:[]};
+  ASK_I=0;RAND_Q=REPLAY.rand.slice();RAND_REC=[];
+  try{foeTurn(f);REPLAY=null;RAND_Q=null;RAND_REC=null;return false}
+  catch(e){if(!e||!e.reactPause){REPLAY=null;RAND_Q=null;RAND_REC=null;throw e}
+    REPLAY.rand=RAND_REC.slice();RAND_Q=null;RAND_REC=null;S=JSON.parse(REPLAY.snap);S.run.combat.prompt=e.reactPause;return true}}
+const slotsLeftText=()=>{const h=S.hero;const n=[1,2,3,4,5,6,7,8,9].reduce((a,l)=>a+(h.pools['slot'+l]||0),0)+(h.pools.pact||0);return `${n} slot${n===1?'':'s'} left`};
+function renderReactPrompt(){const p=S.run.combat.prompt;return `<div class="rprompt" role="dialog" aria-modal="true" aria-label="Reaction"><div><p class="meta">${p.start?'Initiative':'Reaction'}</p><p class="prose">${p.text}</p><div class="actions">${btn('react','Yes','data-k="y"','btn')}${btn('react','No','data-k="n"','btn ghost')}</div></div></div>`}
 function runTurns(){
-  const c=S.run.combat;
+  const c=S.run.combat;if(c.prompt)return;
   if(!instant()){
     clearTimeout(stepTimer);
     if(c.over)return;
@@ -4257,16 +4273,16 @@ function runTurns(){
     const cur=c.order[c.ti];
     if(cur.id==='hero'){heroTurnStart();return}
     const f=c.foes[cur.id];
-    if(f.hp>0){if(c.head!=='f'+c.round){c.head='f'+c.round;clog(`Round ${c.round}: enemy turns`,'head')}foeTurn(f)}
+    if(f.hp>0){if(c.head!=='f'+c.round){c.head='f'+c.round;clog(`Round ${c.round}: enemy turns`,'head')}if(runFoeTurn(f)){return}}
     if(c.over)return;advanceTurn();
   }
 }
 function stepOne(cid){
-  const c=S.run&&S.run.combat;if(!c||c.cid!==cid||c.over)return;
+  const c=S.run&&S.run.combat;if(!c||c.cid!==cid||c.over||c.prompt)return;
   const cur=c.order[c.ti];
   if(cur.id==='hero'){heroTurnStart();commit();return}
   const f=c.foes[cur.id];let acted=false;
-  if(f.hp>0){if(c.head!=='f'+c.round){c.head='f'+c.round;clog(`Round ${c.round}: enemy turns`,'head')}c.acting=cur.id;const snap=snapshot();foeTurn(f);diffFX(snap);acted=true}
+  if(f.hp>0){if(c.head!=='f'+c.round){c.head='f'+c.round;clog(`Round ${c.round}: enemy turns`,'head')}c.acting=cur.id;const snap=snapshot();if(runFoeTurn(f)){commit();return}diffFX(snap);acted=true}
   if(!c.over)advanceTurn();
   if(c.over){c.turn='done';c.acting=null}
   if(acted)commit();
@@ -5444,7 +5460,7 @@ function foeTurn(f){
 function moveFoe(f,map,dest,dash){
   const c=S.run.combat;let steps=0;
   for(const st of pathTo(map,dest.x,dest.y)){
-    if(c.react&&!S.hero.dying&&cheb(f,c.hero)<=1&&cheb(st,c.hero)>1){
+    if(c.react&&!S.hero.dying&&cheb(f,c.hero)<=1&&cheb(st,c.hero)>1&&ask('oa',`${Fn(f)} is moving out of your reach. Make an opportunity attack (reaction)?`)){
       const w=CLASSES[S.hero.cls].weapons.map(x=>WEAPONS[x]).find(x=>x.kind==='melee');
       if(w){c.react=false;clog(`${Fn(f)} leaves your reach. You make an opportunity attack.`,'info');
         const save=c.target;c.target=c.foes.indexOf(f);const a=c.attacksLeft,ac=c.actions,hp0=f.hp;weaponAttack(heroWeapons().find(k=>WEAPONS[k]&&WEAPONS[k].kind==='melee')||Object.keys(WEAPONS).find(k=>WEAPONS[k]===w),true);c.attacksLeft=a;c.actions=ac;c.target=save;
@@ -5499,7 +5515,7 @@ function foeAttack(f,mode,atkObj){
   if(adv&&h.cls==='rogue'&&h.level>=18&&!h.dying){adv=false;why.push('Elusive')}
   if(adv&&(c.trance||(isSub('clockwork',3,h)&&c.react&&h.pools.balance>0&&!dis))){if(!c.trance){c.react=false;h.pools.balance--}adv=false;why.push(c.trance?'Trance of Order':'Restore Balance')}
   if(c.clairTarget!=null&&c.foes[c.clairTarget]===f){dis=true;why.push('Clairvoyant Combatant')}
-  if(c.react&&!dis&&!h.dying&&((isSub('light',3,h)&&h.pools.flare>0)||isSub('gloomstalker',15,h))){c.react=false;dis=true;if(isSub('light',3,h)&&h.pools.flare>0){h.pools.flare--;why.push('Warding Flare')}else why.push('Shadowy Dodge')}
+  if(c.react&&!dis&&!h.dying&&((isSub('light',3,h)&&h.pools.flare>0)||isSub('gloomstalker',15,h))&&ask('flare',`${Fn(f)} attacks you. ${isSub('light',3,h)?`Use Warding Flare as a reaction (${h.pools.flare} left)`:'Use Shadowy Dodge as a reaction'} to give it disadvantage?`)){c.react=false;dis=true;if(isSub('light',3,h)&&h.pools.flare>0){h.pools.flare--;why.push('Warding Flare')}else why.push('Shadowy Dodge')}
   const a=d(20),b=d(20);let nat=a,rt=`d20 [${a}]`;
   if(adv&&!dis){nat=Math.max(a,b);rt=`d20 with advantage [${a}, ${b}]`}else if(dis&&!adv){nat=Math.min(a,b);rt=`d20 with disadvantage [${a}, ${b}]`}
   if(!foeSeesHero(f)){dis=true;why.push('it can’t see you')}
@@ -5522,29 +5538,29 @@ function foeAttack(f,mode,atkObj){
   if(h.conc==='bladeward'){const x=d(4);total-=x;rt+=` − Blade Ward ${x}`}
   if(f.baned&&h.conc==='bane'){const x=d(4);total-=x;rt+=` − Bane ${x}`}
   let hit=crit||(nat!==1&&total>=ac);
-  if(hit&&!crit&&isSub('wildmagic',6,h)&&c.react&&h.pools.sp>0&&total-ac<=3){const x=d(4);if(total-x<ac){c.react=false;h.pools.sp--;total-=x;hit=false;rt+=` − Bend Luck ${x}`}}
-  if(hit&&!crit&&isSub('illusionist',10,h)&&c.react&&h.pools.illself){c.react=false;h.pools.illself--;hit=false;rt+=' (Illusory Self)'}if(hit&&c.heroPara&&dist<=1)crit=true;
+  if(hit&&!crit&&isSub('wildmagic',6,h)&&c.react&&h.pools.sp>0&&total-ac<=3&&ask('bend',`${Fn(f)} hits you: ${total} against your AC ${ac}. Use Bend Luck as a reaction (1 Sorcery Point) to subtract 1d4?`)){const x=d(4);if(total-x<ac){c.react=false;h.pools.sp--;total-=x;hit=false;rt+=` − Bend Luck ${x}`}}
+  if(hit&&!crit&&isSub('illusionist',10,h)&&c.react&&h.pools.illself&&ask('illself',`${Fn(f)} hits you. Use Illusory Self as a reaction to make it miss?`)){c.react=false;h.pools.illself--;hit=false;rt+=' (Illusory Self)'}if(hit&&c.heroPara&&dist<=1)crit=true;
   const how=mode==='ranged'?`fires its ${f.ranged.name}`:r.name?`attacks with its ${r.name}`:'attacks',w=why.length?` (${why.join(', ')})`:'';
   const head=`${Fn(f)} ${how}${w}: ${rt} + ${r.atk} = ${total} vs your AC ${ac}.`;
   if(hit&&!crit&&hasGP('deflection')&&c.react&&h.pools.defl>0&&!c.burnout&&total<ac+pb()){c.react=false;h.pools.defl--;clog(`${head} Deflection: +${pb()} AC. It misses.`,'good');fxMiss('hero','block');return}
   if(hit&&isSub('forgefist',10,h)&&c.grab!=null&&c.react&&!c.burnout&&c.foes[c.grab]&&c.foes[c.grab].hp>0&&c.foes[c.grab]!==f){c.react=false;const g=c.foes[c.grab],x=roll(r.dmg).total;clog(`${head} Meat Shield: you yank ${fn(g)} into the blow. It takes ${x}.`,'good');hurt(g,x,r.dtype||f.dtype,false);checkWin();return}
   if(hit&&!crit&&isSub('glory',15,h)&&c.react&&h.pools.gdef>0&&total<ac+Math.max(1,am('cha'))){c.react=false;h.pools.gdef--;clog(`${head} Glorious Defense: +${Math.max(1,am('cha'))} AC. It misses.`,'good');fxMiss('hero','block');
     if(cheb(f,c.hero)<=1&&f.hp>0){const sv=c.target;c.target=c.foes.indexOf(f);const m=heroWeapons().find(k=>WEAPONS[k]&&WEAPONS[k].kind==='melee');if(m)weaponAttack(m,true);c.target=sv;checkWin()}return}
-  if(hit&&!crit&&knownSpells().includes('shield')&&c.react&&S.flags.autoShield!==false&&total<ac+5&&slotFor(1)&&!castCheck('shield')){
+  if(hit&&!crit&&knownSpells().includes('shield')&&c.react&&S.flags.autoShield!==false&&total<ac+5&&slotFor(1)&&!castCheck('shield')&&ask('shield',`${Fn(f)} hits you: ${total} against your AC ${ac}. Cast Shield as a reaction (level 1 slot, ${slotsLeftText()}) for +5 AC, turning it into a miss?`)){
     const l=slotFor(1);useSlot(l);c.react=false;c.shieldUp=true;if(isSub('abjurer',3,h)){const mx=2*h.level+am('int');if(!h.wardMade){h.ward=mx;h.wardMade=true}else h.ward=Math.min(mx,(h.ward||0)+2*l)}clog(`${head} You cast Shield as a reaction: AC ${ac+5}. It misses.`,'good');fxMiss('hero','block');return;
   }
-  if(hit&&!crit&&isSub('lore',3,h)&&c.react&&h.pools.bi&&S.flags.autoCutting!==false&&total-biDie()<ac){c.react=false;h.pools.bi--;const x=d(biDie());if(total-x<ac){clog(`${head} Cutting Words: your jeer throws it off by ${x}. It misses.`,'good');fxMiss('hero','block');return}clog(`Cutting Words: you subtract ${x}, but it still hits.`,'info')}
+  if(hit&&!crit&&isSub('lore',3,h)&&c.react&&h.pools.bi&&S.flags.autoCutting!==false&&total-biDie()<ac&&ask('cutting',`${Fn(f)} hits you: ${total} against your AC ${ac}. Use Cutting Words as a reaction (1 Bardic Inspiration, ${h.pools.bi} left) to subtract 1d${biDie()} from the roll?`)){c.react=false;h.pools.bi--;const x=d(biDie());if(total-x<ac){clog(`${head} Cutting Words: your jeer throws it off by ${x}. It misses.`,'good');fxMiss('hero','block');return}clog(`Cutting Words: you subtract ${x}, but it still hits.`,'info')}
   if(!hit){clog(`${head} Miss.`,'info');fxMiss('hero');
     if(hasG('hastefil')&&c.react&&!c.burnout&&mode==='melee'&&heroSlip(f)){c.react=false;clog('Haste Filament: you blur 10 ft away.','info')}
-    if(mode==='melee'&&isSub('battlemaster',3,h)&&c.react&&h.pools.sup>0&&!h.dying&&f.hp>0){c.react=false;h.pools.sup--;const x=d(supDie()),sv=c.target;c.target=c.foes.indexOf(f);clog('Riposte!','info');const m=heroWeapons().find(k=>WEAPONS[k]&&WEAPONS[k].kind==='melee');if(m)weaponAttack(m,true,{extraDie:x});c.target=sv;checkWin()}
+    if(mode==='melee'&&isSub('battlemaster',3,h)&&c.react&&h.pools.sup>0&&!h.dying&&f.hp>0&&ask('riposte',`${Fn(f)} misses you. Riposte as a reaction (1 superiority die, ${h.pools.sup} left)?`)){c.react=false;h.pools.sup--;const x=d(supDie()),sv=c.target;c.target=c.foes.indexOf(f);clog('Riposte!','info');const m=heroWeapons().find(k=>WEAPONS[k]&&WEAPONS[k].kind==='melee');if(m)weaponAttack(m,true,{extraDie:x});c.target=sv;checkWin()}
     return}
   const dr=dmgRoll(r.dmg,crit,0);let n=Math.max(1,Math.round(dr.total*(f.dmgMul||1))),extra='';
   if(f.martial&&!c.martialUsed&&liveFoes().some(o=>o!==f&&cheb(o,c.hero)<=1)){const m=roll('2d6');n+=m.total;extra+=` Martial Advantage adds ${m.total}.`}
-  if(h.cls==='rogue'&&h.level>=5&&c.react){c.react=false;n=Math.floor(n/2);extra=' Uncanny Dodge halves it.'}
-  if(isSub('hunter',15,h)&&c.react&&n>0){c.react=false;n=Math.floor(n/2);extra+=' Superior Hunter’s Defense halves it.'}
-  if(isSub('psiwarrior',3,h)&&c.react&&h.pools.psi>0&&n>=8){c.react=false;h.pools.psi--;const red=d(psiDie())+am('int');n=Math.max(0,n-red);extra+=` Protective Field absorbs ${red}.`}
-  if(h.species==='goliath'&&h.lineage==='stone'&&c.react&&h.pools.giant&&n>0){c.react=false;h.pools.giant--;const red=d(12)+am('con');n=Math.max(0,n-red);extra+=` Stone’s Endurance shrugs off ${red}.`}
-  if(h.cls==='monk'&&h.level>=3&&c.react&&(h.level>=13||['bludgeoning','piercing','slashing'].includes(r.dtype||f.dtype))){c.react=false;const red=d(10)+am('dex')+h.level;n=Math.max(0,n-red);extra+=` Deflect Attacks turns aside ${red}.`;if(!n)fxMiss('hero','block')}
+  if(h.cls==='rogue'&&h.level>=5&&c.react&&ask('uncanny',`${Fn(f)} hits you for ${n} damage. Use Uncanny Dodge as a reaction to halve it?`)){c.react=false;n=Math.floor(n/2);extra=' Uncanny Dodge halves it.'}
+  if(isSub('hunter',15,h)&&c.react&&n>0&&ask('hunterdef',`${Fn(f)} hits you for ${n}. Use Superior Hunter’s Defense as a reaction to halve it?`)){c.react=false;n=Math.floor(n/2);extra+=' Superior Hunter’s Defense halves it.'}
+  if(isSub('psiwarrior',3,h)&&c.react&&h.pools.psi>0&&n>=8&&ask('psi',`${Fn(f)} hits you for ${n}. Use Protective Field as a reaction (1 Psionic Energy die, ${h.pools.psi} left) to reduce it?`)){c.react=false;h.pools.psi--;const red=d(psiDie())+am('int');n=Math.max(0,n-red);extra+=` Protective Field absorbs ${red}.`}
+  if(h.species==='goliath'&&h.lineage==='stone'&&c.react&&h.pools.giant&&n>0&&ask('stone',`${Fn(f)} hits you for ${n}. Use Stone’s Endurance as a reaction (${h.pools.giant} left) to reduce it by 1d12 + Con?`)){c.react=false;h.pools.giant--;const red=d(12)+am('con');n=Math.max(0,n-red);extra+=` Stone’s Endurance shrugs off ${red}.`}
+  if(h.cls==='monk'&&h.level>=3&&c.react&&(h.level>=13||['bludgeoning','piercing','slashing'].includes(r.dtype||f.dtype))&&ask('deflect',`${Fn(f)} hits you for ${n} ${r.dtype||f.dtype} damage. Use Deflect Attacks as a reaction to reduce it by 1d10 + ${am('dex')+h.level}?`)){c.react=false;const red=d(10)+am('dex')+h.level;n=Math.max(0,n-red);extra+=` Deflect Attacks turns aside ${red}.`;if(!n)fxMiss('hero','block')}
   clog(`${head} ${crit?'Critical! ':''}You take ${n} (${dr.txt}).${extra}`,'bad');
   if(c.vowTarget===c.foes.indexOf(f)&&isSub('vengeance',15,h)&&c.react&&cheb(f,c.hero)<=1){c.vowStrike=true}
   if(h.mirror>0){let ok=false;for(let i=0;i<h.mirror;i++)if(d(6)>=3)ok=true;if(ok){h.mirror--;clog(`The blow strikes one of your mirror images instead. ${h.mirror} left.`,'good');return}}
@@ -5555,11 +5571,11 @@ function foeAttack(f,mode,atkObj){
   if(itemFlag('displace'))c.displHit=true;
   const tempBefore=h.temp;dealHero(n,r.dtype||(mode==='ranged'?'piercing':f.dtype));
   if(c.vowStrike&&!c.over&&!h.dying&&f.hp>0&&c.react){c.vowStrike=false;c.react=false;clog('Soul of Vengeance!','info');const sv=c.target;c.target=c.foes.indexOf(f);const m=heroWeapons().find(k=>WEAPONS[k]&&WEAPONS[k].kind==='melee');if(m)weaponAttack(m,true);c.target=sv;checkWin()}
-  if(!c.over&&!h.dying&&n>0&&h.species==='goliath'&&h.lineage==='storm'&&c.react&&h.pools.giant&&cheb(f,c.hero)<=12&&f.hp>0){c.react=false;h.pools.giant--;const x=d(8);clog(`Storm’s Thunder: ${fn(f)} takes ${x} thunder.`,'good');hurt(f,x,'thunder',false);checkWin()}
-  if(!c.over&&!h.dying&&n>0&&mode==='melee'&&f.hp>0&&isSub('berserker',10,h)&&c.react&&cheb(f,c.hero)<=1&&!shape()){c.react=false;clog('Retaliation!','info');const save=c.target;c.target=c.foes.indexOf(f);weaponAttack('greataxe',true);c.target=save;checkWin()}
+  if(!c.over&&!h.dying&&n>0&&h.species==='goliath'&&h.lineage==='storm'&&c.react&&h.pools.giant&&cheb(f,c.hero)<=12&&f.hp>0&&ask('storm',`${Fn(f)} hurt you. Use Storm’s Thunder as a reaction (${h.pools.giant} left) to deal 1d8 thunder back?`)){c.react=false;h.pools.giant--;const x=d(8);clog(`Storm’s Thunder: ${fn(f)} takes ${x} thunder.`,'good');hurt(f,x,'thunder',false);checkWin()}
+  if(!c.over&&!h.dying&&n>0&&mode==='melee'&&f.hp>0&&isSub('berserker',10,h)&&c.react&&cheb(f,c.hero)<=1&&!shape()&&ask('retal',`${Fn(f)} hurt you. Use Retaliation to strike back (reaction)?`)){c.react=false;clog('Retaliation!','info');const save=c.target;c.target=c.foes.indexOf(f);weaponAttack('greataxe',true);c.target=save;checkWin()}
   if(!c.over&&mode==='melee'&&h.conds.fireshield&&f.hp>0&&cheb(f,c.hero)<=1){const x=roll('2d8').total;clog(`Fire Shield: ${fn(f)} is scorched for ${x}.`,'good');hurt(f,x,'fire',false);checkWin()}
   if(!c.over&&mode==='melee'&&h.conds.agathys&&tempBefore>0&&f.hp>0){clog(`Armor of Agathys freezes ${fn(f)} for ${h.conds.agathys} cold.`,'good');hurt(f,h.conds.agathys,'cold',false);if(h.temp<=0)delete h.conds.agathys;checkWin()}
-  if(!c.over&&!h.dying&&n>0&&f.hp>0&&c.react&&knownSpells().includes('hellishrebuke')&&slotFor(1)&&S.flags.autoRebuke!==false&&cheb(f,c.hero)<=12){
+  if(!c.over&&!h.dying&&n>0&&f.hp>0&&c.react&&knownSpells().includes('hellishrebuke')&&slotFor(1)&&S.flags.autoRebuke!==false&&cheb(f,c.hero)<=12&&ask('rebuke',`${Fn(f)} hurt you. Cast Hellish Rebuke at it as a reaction (level 1 or higher slot)?`)){
     const l=slotFor(1);useSlot(l);c.react=false;const rr=roll(`${1+l}d10`),s2=d(20),tot=s2+f.mods.dex,sv=tot>=spellDC(),dd=sv?Math.floor(rr.total/2):rr.total;
     clog(`Hellish Rebuke (level ${l}): flames engulf ${fn(f)}. DEX save ${s2} ${sgn(f.mods.dex)} = ${tot}. ${dd} fire.`,'good');hurt(f,dd,'fire',false);checkWin()}
   if(!c.over&&!h.dying&&r.drain){h.hpMax=Math.max(1,h.hpMax-n);h.hp=Math.min(h.hp,h.hpMax);clog(`Life Drain: your maximum HP drops by ${n} until you finish a long rest (now ${h.hpMax}).`,'bad')}
@@ -5607,7 +5623,7 @@ function renderInner(app){
   const body={town:renderTown,farm:renderFarm,quests:renderQuests,folk:renderFolk,hero:renderHero,journal:renderJournal}[S.tab]||renderTown;
   app.innerHTML=`<div class="wrap">${renderHeader()}${S.flags.note?`<div class="note" role="status">${S.flags.note.split('\n\n').map(p=>`<p>${esc(p)}</p>`).join('')}<div class="actions">${btn('note','Got it','','btn ghost small')}</div></div>`:''}<main>${body()}</main></div>
   <nav class="tabs" aria-label="Sections">${tabs.map(([k,l])=>`<button data-a="tab" data-t="${k}" aria-current="${S.tab===k}">${l}</button>`).join('')}</nav>
-  ${S.run?renderRun():''}${camp().modal&&!S.run?renderStoryModal():''}${infoKey?itemCard(infoKey):''}`;
+  ${S.run?renderRun():''}${S.run&&S.run.combat&&S.run.combat.prompt?renderReactPrompt():''}${camp().modal&&!S.run?renderStoryModal():''}${infoKey?itemCard(infoKey):''}`;
 }
 function playFX(){
   const board=document.querySelector('.board'),c=S&&S.run&&S.run.combat;
@@ -6260,6 +6276,7 @@ function renderHeroRaw(){
   <div class="row"><span>You have ${S.inv.potion}. Heals 2d4 + 2.</span>${btn('potion','Drink one',disab(!S.inv.potion||h.hp>=h.hpMax),'btn ghost small')}</div>
   ${h.owned.length?`<h2>Gear</h2><p>${h.owned.map(id=>([...PEDDLER_GOODS,...SMITHY_ITEMS].find(g=>g.id===id)||{name:id}).name).join(', ')}.</p>`:''}
   <h2>Table rules</h2>
+  <label class="toggle"><input type="checkbox" data-flag="reactPrompt" ${S.flags.reactPrompt!==false?'checked':''}> Ask before using reactions. When a reaction or trigger is available (Shield, Deflect Attacks, Uncanny Dodge, Uncanny Metabolism and others), the game pauses and asks. Untick to use them automatically.</label>
   <label class="toggle"><input type="checkbox" data-flag="soloEase" ${soloEaseOn()?'checked':''}> Solo spellcaster adjustment. Monsters have 75% of their usual hit points. The 2024 encounter budgets assume a party, which leaves a lone caster fragile, so this is on by default for Wizards, Sorcerers, Bards and Druids.</label>
   <label class="toggle"><input type="checkbox" data-flag="permadeath" ${S.flags.permadeath?'checked':''}> Permanent death. Three failed death saves kill your hero; the town carries on with a new one.</label>
   ${isSub('lore',3,h)?`<label class="toggle"><input type="checkbox" data-flag="autoCutting" ${S.flags.autoCutting!==false?'checked':''}> Use Cutting Words automatically when it could turn a hit into a miss.</label>`:''}
@@ -6654,6 +6671,9 @@ const A={
     if(st.t==='check'){const pr=S.run.prep||{};S.run.prep=null;resolveCheck({skill:st.skill,dc:st.dc,adv:pr.adv,guide:pr.guide,plus:pr.plus,min15:pr.min15},st.pass,st.fail)}
     else if(st.t==='save')resolveCheck({save:st.save,dc:st.dc,vs:st.vs},st.pass,st.fail);
     commit()},
+  react(ds){const c=S.run&&S.run.combat;if(!c||!c.prompt)return;const p=c.prompt,yes=ds.k==='y';c.prompt=null;
+    if(p.start){if(yes)uncannyMetab();else clog('You save Uncanny Metabolism for later.','info');runTurns();commit();return}
+    if(REPLAY)REPLAY.dec.push(yes);if(instant())runTurns();else stepOne(c.cid);commit()},
   chal(ds){const st=curStage(),o=st&&st.opts&&st.opts[+ds.i];if(!o||S.run.pending)return;const r=S.run;r.ch=r.ch||{s:0,f:0,used:{}};r.ch.used[ds.i]=(r.ch.used[ds.i]||0)+1;const pr=r.prep||{};r.prep=null;resolveCheck({skill:o[0],dc:o[1],adv:pr.adv,guide:pr.guide,plus:pr.plus},{text:o[3]||'It works.',chal:1},{text:o[4]||'It doesn’t go your way.',chal:-1,damage:o[5],dtype:o[6]});commit()},
   choose(ds){const st=curStage(),o=st.options[+ds.i];if(!o||S.run.pending||(o.if&&!condOK(o.if)))return;if(o.check)resolveCheck({skill:o.check.skill,dc:o.check.dc},o.check.pass,o.check.fail);else nextStage(o.goto);commit()},
   reroll(ds){rerollCheck(ds.k);commit()},
